@@ -202,3 +202,24 @@ App Store Connect also selects compatibility during placeholder installation.
 The installer handles only the OS comparison error (MIInstallerErrorDomain 9)
 for the exact Connect identifier. Pausing for a native redownload keeps the
 original OS result. This does not supply missing frameworks or guarantee launch.
+
+### App Store Connect 3.3.1 on rootless iOS 16
+
+Build 1367.1 installs on 16.3.1 with compatibility enabled but can exit before
+UIKit starts because dyld cannot find Symbols. In Encore Lite, choose
+Troubleshooting → App Store Connect → Try compatibility launch. The action
+requests fallback directories from FrontBoard for that launch only. Opening
+the home screen icon or tapping Open in the store uses the normal launch path.
+
+The package re-exports the Symbols and TipKit implementations in EncoreApps16
+through two framework binaries. It also supplies the existing Observation
+library. The system searches its own locations first. The launch request
+leaves the installed app, system directories and other processes unchanged.
+iOS can reject the request or discard the environment. If a report still lists
+only system locations for Symbols, dyld did not search the fallback directory.
+Even with all three providers resolved, missing APIs in system libraries such
+as SwiftUI may still prevent launch.
+
+To check the files on a Mac, run `python3 tweak/tests/connect_frameworks.py ROOT`
+with the extracted rootless package directory. Append local paths to the main
+executable and embedded images to compare their required imports as well.

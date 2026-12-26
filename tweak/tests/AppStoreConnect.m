@@ -2,6 +2,7 @@
 // Offline download metadata and placeholder checks. No Apple account, device or network required.
 #import "../installer/EncoreInstaller.m"
 #include <assert.h>
+#import "../app/ConnectLaunch.h"
 #import "../../shims/common/SystemVersion.h"
 
 static void check(NSDictionary *item, BOOL apple, NSPropertyListFormat format) {
@@ -65,6 +66,19 @@ static void check(NSDictionary *item, BOOL apple, NSPropertyListFormat format) {
 
 int main(void) {
     @autoreleasepool {
+        NSMutableDictionary *installed = [@{@"CFBundleIdentifier": ELConnectBundle,
+            @"CFBundleShortVersionString": @"3.3.1", @"CFBundleVersion": @"1367.1"} mutableCopy];
+        assert(ELConnectTrial(installed, 16));
+        assert(!ELConnectTrial(nil, 16));
+        assert(!ELConnectTrial(installed, 17));
+        installed[@"CFBundleVersion"] = @"1367.2";
+        assert(!ELConnectTrial(installed, 16));
+        installed[@"CFBundleVersion"] = @"1367.1";
+        installed[@"CFBundleIdentifier"] = @"com.apple.AppStoreConnect.Widget";
+        assert(!ELConnectTrial(installed, 16));
+        assert(ELConnectPaths().count == 2);
+        assert([ELConnectPaths()[@"DYLD_FALLBACK_FRAMEWORK_PATH"] isEqual:@"/var/jb/usr/lib/encore-lite/connect"]);
+        assert([ELConnectPaths()[@"DYLD_FALLBACK_LIBRARY_PATH"] isEqual:@"/var/jb/usr/lib/encore-lite"]);
         NSError *minimum = [NSError errorWithDomain:@"MIInstallerErrorDomain" code:9 userInfo:nil];
         // 16.3.1 rejects the 3.3.1 placeholder (required OS 18.0) before downloading.
         assert(connectVersionError(ELConnectBundle, minimum, YES, NO));

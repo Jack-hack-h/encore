@@ -163,3 +163,6 @@
 "apple.unknown" = "Apple · Minimum iOS unknown";
 "apple.compatible" = "Apple · Meets iOS requirement";
 "apple.minimum" = "Apple · Requires iOS %@";
+"connect.trial" = "Try compatibility launch";
+"connect.trialHint" = "For this launch only, ask iOS to look for Symbols, TipKit and Observation in Encore Lite. iOS may ignore the request or other dependencies may prevent launch.";
+"connect.noLaunch" = "The launch service or compatibility libraries are unavailable.";

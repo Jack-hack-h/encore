@@ -163,3 +163,6 @@
 "apple.unknown" = "Apple · 未知最低系统版本";
 "apple.compatible" = "Apple · 符合系统版本要求";
 "apple.minimum" = "Apple · 需要 iOS %@";
+"connect.trial" = "尝试兼容启动";
+"connect.trialHint" = "仅本次启动时，请求系统从 Encore Lite 加载缺失的 Symbols、TipKit 和 Observation。系统可能忽略此请求，其他依赖也可能导致闪退。";
+"connect.noLaunch" = "启动服务或兼容库不可用。";

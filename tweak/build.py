@@ -106,6 +106,40 @@ def side_by_side(library):
     return out
 
 
+def connect_frameworks(shared):
+    """Rootless, optional fallback providers for an unmodified Connect launch."""
+    folder = OUT / 'connect'
+    folder.mkdir(parents=True, exist_ok=True)
+    exports = subprocess.check_output(['nm', '-gjU', shared], text=True).splitlines()
+    # The full iPhone SDK supplies stubs for the indirect Swift overlays.
+    sdk = subprocess.run(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], capture_output=True, text=True)
+    sysroot = ['-syslibroot', sdk.stdout.strip()] if not sdk.returncode else []
+    result = {}
+    for name in ('Symbols', 'TipKit'):
+        # Include extensions on SwiftUI types as well as the module's own types.
+        module = str(len(name)) + name
+        names = sorted(n for n in exports if n.startswith('_$s') and module in n)
+        if not names:
+            raise ValueError('EncoreApps16 has no exports for ' + name)
+        symbols = folder / (name + '.txt')
+        symbols.write_text(''.join(n + '\n' for n in names))
+        relative = name + '.framework/' + name
+        out = folder / relative
+        out.parent.mkdir(exist_ok=True)
+        run('xcrun', 'ld', '-dylib', '-arch', 'arm64', '-platform_version', 'ios', '16.0', '16.0',
+            '-install_name', '/System/Library/Frameworks/' + relative, '-compatibility_version', '1.0',
+            '-current_version', '1.0', '-headerpad_max_install_names', '-reexported_symbols_list', symbols,
+            *sysroot, shared, '-o', out)
+        run('install_name_tool', '-change', COMPAT, '@loader_path/../../EncoreApps16.dylib', out)
+        run('codesign', '-f', '-s', '-', out)
+        run('codesign', '--verify', '--strict', out)
+        provided = subprocess.check_output(['nm', '-gjU', out], text=True).splitlines()
+        if set(names) != set(provided):
+            raise ValueError('Incorrect ' + name + ' re-exports')
+        result['usr/lib/encore-lite/connect/' + relative] = out
+    return result
+
+
 def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
@@ -130,6 +164,8 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
     if embeds:                      # encore-patch copies them from one folder into the apps (kProvided in main.mm)
         beside = 'usr/lib/encore-lite/'
         libraries = {beside + p.name: side_by_side(p) for p in libraries.values()}
+    if root == '/var/jb':
+        libraries.update(connect_frameworks(libraries[beside + 'EncoreApps16.dylib']))
     binaries = {
         **libraries,
         'usr/bin/encore-patch': patcher,
