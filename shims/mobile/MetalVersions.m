@@ -13,6 +13,12 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+#if ENCORE_SYSTEM >= 17
+enum { kNewestMinor = 1 };                // of version 3, the newest this system compiles
+#else
+enum { kNewestMinor = 0 };
+#endif
+
 static BOOL encore_newer_shader(id function) {
     SEL selector = sel_registerName("functionData");
     if (!function || ![function respondsToSelector:selector]) return NO;
@@ -22,7 +28,7 @@ static BOOL encore_newer_shader(id function) {
     uint16_t major = 0, minor = 0;
     memcpy(&major, data + 0x2c, 2);
     memcpy(&minor, data + 0x2e, 2);
-    return major > 3 || (major == 3 && minor > 0);
+    return major > 3 || (major == 3 && minor > kNewestMinor);
 }
 
 // `source` is a function or a pipeline descriptor.

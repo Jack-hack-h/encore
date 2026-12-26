@@ -11,6 +11,8 @@ covers apps that work with iOS 16's own SwiftUI. It comes for rootful, rootless 
 It can also export an adapted app as an IPA that runs without the package.
 See [docs/TWEAK.md](docs/TWEAK.md).
 
+A separate package runs apps that require iOS 18 on iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak: see [docs/IOS17.md](docs/IOS17.md).
+
 This is a research project tested on one device (iPhone X, iOS 16.7). You can [build the Lite compatibility library](#build-encoreapps16)
 from a fresh checkout. Other workflows still require additional inputs.
 

@@ -1,6 +1,7 @@
 "home" = "首页";
 "troubleshooting" = "故障排查";
 "version" = "版本 %@";
+"version17" = "版本 %@（iOS 17 版）";
 "ok" = "好";
 "cancel" = "取消";
 "done" = "完成";
@@ -33,6 +34,7 @@
 "apps.oldPatch" = "\n更新前将继续使用旧补丁。";
 "apps.retry" = "\n稍后会自动重试。";
 "apps.patch" = "打补丁";
+"apps.open" = "打开";
 "apps.libraries" = "重新安装兼容库";
 "apps.update" = "更新补丁";
 "apps.restore" = "恢复 App Store 原版";
@@ -56,6 +58,7 @@
 "status.waiting" = "等待打补丁";
 "status.restored" = "App Store 原版，已跳过";
 "status.elsewhere" = "已由其他工具打补丁";
+"status.runs" = "可在此 iOS 上运行，无需补丁";
 "status.unsupported" = "需要 iOS %@，无法运行";
 "status.unreadable" = "无法读取";
 "step.updating" = "正在更新补丁…";
@@ -68,8 +71,6 @@
 "step.decrypting" = "正在解密…";
 "step.restoring" = "正在恢复原版…";
 
-"files" = "文件";
-"files.stored" = "已存储的文件";
 "files.temporary" = "临时文件";
 "files.originals" = "App Store 原始文件";
 "files.size" = "App Store 原始文件（%@）";
@@ -161,3 +162,39 @@
 "crashes.gone" = "报告已不存在。";
 "crashes.full" = "---- 完整报告 ----";
 "crashes.unknown" = "原因未知";
+
+"status.notPatched" = "未打补丁";
+"files" = "文件";
+"storage" = "存储空间";
+"storage.free" = "释放空间";
+"storage.hint" = "Encore Lite 会保留已打补丁 App 的 App Store 原始文件，以便撤销补丁。删除 App 时，其原始文件也会一并删除。";
+"files.originals.hint17" = "打补丁时备份的原始文件仍处于加密状态，恢复 App 以及在 Encore Lite 改进后更新补丁时需要。";
+"files.delete.allWarning17" = "将释放 %@ 空间。此操作无法撤销。这些 App 仍可使用，但将无法恢复原版或更新补丁，卸载 Encore Lite 时也不会恢复。如需原版，必须重新下载。";
+"files.delete.warning17" = "此操作无法撤销。App 仍可使用，但将无法恢复原版或更新补丁，卸载 Encore Lite 时也不会恢复。如需原版，必须重新下载。";
+"files.stored" = "已存储的文件";
+"hook" = "获取 iOS 18 App";
+"hook.on" = "已开启：App Store 会将此 iPhone 视为 iOS 18，因此可以下载需要该版本的 App。下载后，请在下方打补丁。已安装的 App 不受影响。";
+"hook.off" = "已关闭：App Store 恢复正常，仅提供适用于当前 iOS 的 App。已打补丁的 App 可继续使用。";
+"apps17" = "你的 iOS 18 App";
+"apps.hint17" = "轻点 App 可打补丁，使其能在此 iPhone 上打开，也可撤销补丁。每次从 App Store 更新后，都需要重新打补丁。";
+"newer.row" = "可更新的 App";
+"newer.hint" = "你已安装、且最新版本需要更高版本 iOS 的 App。除非你在此选择，否则会保留现有版本。";
+"newer.header" = "最新版本需要更高版本的 iOS";
+"newer.footer" = "请从此处开始更新：轻点 App。Encore Lite 会阻止通过其他方式进行的此类更新，以免自动更新和“全部更新”替换可正常使用的 App。下拉可重新检查。";
+"newer.loading" = "正在检查…";
+"newer.none" = "没有可更新的 App";
+"newer.failed" = "无法检查";
+"newer.missing" = "此 iOS 版本没有该功能。";
+"newer.silent" = "App Store 没有响应。下拉可重试。";
+"newer.ask" = "要更新 %@ 吗？";
+"newer.open" = "打开 App Store";
+"newer.needs" = "%@ → %@，需要 iOS %@";
+"newer.warning" = "当前版本为 %@。\n新版本为 %@，需要 iOS %@。\n\n1. 在 App Store 中轻点“更新”。\n2. 返回此处为 App 打补丁。在此之前它可能无法打开。\n\n并非所有 App 打补丁后都能正常使用。当前版本会记录在“以前的版本”中。";
+"versions" = "以前的版本";
+"versions.id" = "%@（版本 ID %@）";
+"versions.row" = "%@ → %@，%@更新";
+"versions.now" = "当前：%@";
+"versions.before" = "\n以前：%@，截至 %@";
+"versions.copy" = "拷贝";
+"versions.none" = "还没有更新过的 App";
+"versions.footer" = "App 更新前的版本，包括手动和自动更新。版本 ID 是 App Store 为该版本分配的编号。";

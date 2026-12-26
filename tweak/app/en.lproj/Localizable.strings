@@ -1,6 +1,7 @@
 "home" = "Home";
 "troubleshooting" = "Troubleshooting";
 "version" = "Version %@";
+"version17" = "Version %@ for iOS 17";
 "ok" = "OK";
 "cancel" = "Cancel";
 "done" = "Done";
@@ -33,6 +34,7 @@
 "apps.oldPatch" = "\nIt keeps the older patch until it is updated.";
 "apps.retry" = "\nIt will be tried again by itself.";
 "apps.patch" = "Patch";
+"apps.open" = "Open";
 "apps.libraries" = "Reinstall Libraries";
 "apps.update" = "Update Patch";
 "apps.restore" = "Restore App Store Version";
@@ -56,6 +58,7 @@
 "status.waiting" = "Waiting to be patched";
 "status.restored" = "App Store version, left alone";
 "status.elsewhere" = "Patched by something else";
+"status.runs" = "Runs on this iOS, needs no patch";
 "status.unsupported" = "Needs iOS %@, cannot run";
 "status.unreadable" = "Cannot be read";
 "step.updating" = "Updating…";
@@ -68,8 +71,6 @@
 "step.decrypting" = "Decrypting…";
 "step.restoring" = "Restoring…";
 
-"files" = "Files";
-"files.stored" = "Stored Files";
 "files.temporary" = "Temporary";
 "files.originals" = "App Store files";
 "files.size" = "App Store files, %@";
@@ -161,3 +162,39 @@
 "crashes.gone" = "The report is gone.";
 "crashes.full" = "---- full report ----";
 "crashes.unknown" = "Unknown reason";
+
+"status.notPatched" = "Not patched";
+"files" = "Files";
+"storage" = "Storage";
+"storage.free" = "Free Up Space";
+"storage.hint" = "Encore Lite keeps the original App Store files of patched apps, so that a patch can be undone. When you delete an app, its files are deleted too.";
+"files.originals.hint17" = "The files that patching replaced, still encrypted. They are needed to restore an app, and to renew its patch when Encore Lite improves.";
+"files.delete.allWarning17" = "This frees %@ and cannot be undone. The apps keep working, but they can no longer be restored or get a newer patch: not here, and not when Encore Lite is removed. To get them back you would have to download them again.";
+"files.delete.warning17" = "This cannot be undone. The app keeps working, but it can no longer be restored or get a newer patch: not here, and not when Encore Lite is removed. To get it back you would have to download it again.";
+"files.stored" = "Stored Files";
+"hook" = "Get iOS 18 Apps";
+"hook.on" = "On: the App Store treats this iPhone as iOS 18, so you can download apps that need it. After downloading one, patch it below. Apps you already have are not touched.";
+"hook.off" = "Off: the App Store works as usual and only offers apps for your iOS. Apps you already patched keep working.";
+"apps17" = "Your iOS 18 apps";
+"apps.hint17" = "Tap an app to patch it so it opens on this iPhone, or to undo the patch. Patch it again after each update from the App Store.";
+"newer.row" = "Apps You Can Update";
+"newer.hint" = "Apps you have whose latest version needs a newer iOS. They keep the version you have until you pick one here.";
+"newer.header" = "Latest version needs a newer iOS";
+"newer.footer" = "Start the update here: tap an app. Encore Lite blocks these updates everywhere else, so that automatic updates and Update All cannot replace an app that works. Pull down to look again.";
+"newer.loading" = "Checking…";
+"newer.none" = "Nothing to update";
+"newer.failed" = "Could not check";
+"newer.missing" = "This iOS has no such function.";
+"newer.silent" = "The App Store did not answer. Pull down to try again.";
+"newer.ask" = "Update %@?";
+"newer.open" = "Open App Store";
+"newer.needs" = "%@ → %@, needs iOS %@";
+"newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Come back here and patch the app. It may not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
+"versions" = "Previous Versions";
+"versions.id" = "%@ (version ID %@)";
+"versions.row" = "%@ → %@, %@";
+"versions.now" = "Now: %@";
+"versions.before" = "\nBefore: %@, until %@";
+"versions.copy" = "Copy";
+"versions.none" = "No app was updated yet";
+"versions.footer" = "The version each app had before it was updated, by you or automatically. The version ID is the App Store’s own number for that exact version.";
