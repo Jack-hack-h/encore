@@ -1,5 +1,5 @@
 // clang -fobjc-arc -Wall -Werror -framework Foundation tweak/tests/AppStoreConnect.m -o /tmp/connect-test && /tmp/connect-test
-// Offline purchase metadata only. No Apple account, device or network required.
+// Offline download metadata and placeholder checks. No Apple account, device or network required.
 #import "../installer/EncoreInstaller.m"
 #include <assert.h>
 #import "../../shims/common/SystemVersion.h"
@@ -12,52 +12,52 @@ static void check(NSDictionary *item, BOOL apple, NSPropertyListFormat format) {
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"https://example.invalid/"]];
     request.HTTPBody = [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil];
     NSDictionary *system = @{@"ProductVersion": @"16.3.1", @"ProductBuildVersion": @"20D67"};
-    NSURLRequest *result = storeVersionRequest(request, system, NO, NO);
+    BOOL connect = ELConnectPurchase(item);
+    NSURLRequest *result = storeVersionRequest(request, system, NO);
     NSPropertyListFormat actual;
     NSDictionary *parsed = [NSPropertyListSerialization propertyListWithData:result.HTTPBody options:0 format:&actual error:nil];
     assert(actual == format);
     assert([parsed[@"unchanged"] isEqual:@123]);
-    assert([parsed[@"osVersion"] isEqual:apple ? @"16.3.1" : kVersion]);
+    assert([parsed[@"osVersion"] isEqual:apple && !connect ? @"16.3.1" : kVersion]);
     assert([parsed[@"mtOsVersion"] isEqual:parsed[@"osVersion"]]);
-    assert([parsed[@"osBuildNumber"] isEqual:apple ? @"20D67" : kBuild]);
+    assert([parsed[@"osBuildNumber"] isEqual:apple && !connect ? @"20D67" : kBuild]);
     assert([parsed[@"mtOsBuildNumber"] isEqual:parsed[@"osBuildNumber"]]);
-    NSURLRequest *paused = storeVersionRequest(request, system, YES, NO);
-    NSURLRequest *trial = storeVersionRequest(request, system, NO, YES);
-    NSURLRequest *both = storeVersionRequest(request, system, YES, YES);
-    assert([both.HTTPBody isEqual:paused.HTTPBody]);
-    if (apple && ELConnectPurchase(item)) {
-        assert(trial == request);
-        NSMutableURLRequest *fresh = [paused mutableCopy];
-        NSDictionary *updated = [NSPropertyListSerialization propertyListWithData:storeVersionRequest(fresh, system, NO, YES).HTTPBody options:0 format:NULL error:nil];
-        assert([updated[@"osVersion"] isEqual:kVersion]);
-        assert([updated[@"osBuildNumber"] isEqual:kBuild]);
-    } else {
-        assert([trial.HTTPBody isEqual:result.HTTPBody]);
+    NSURLRequest *paused = storeVersionRequest(request, system, YES);
+    if (connect) {
+        // A direct cloud tap with no temporary marker must keep compatibility.
+        assert(result == request);
+        NSDictionary *native = [NSPropertyListSerialization propertyListWithData:paused.HTTPBody options:0 format:NULL error:nil];
+        assert([native[@"osVersion"] isEqual:@"16.3.1"] && [native[@"osBuildNumber"] isEqual:@"20D67"]);
+        NSURLRequest *direct = storeVersionRequest(paused, system, NO);
+        NSDictionary *updated = [NSPropertyListSerialization propertyListWithData:direct.HTTPBody options:0 format:NULL error:nil];
+        assert([updated isEqual:body]);
+        assert(storeVersionRequest(paused, system, YES) == paused);
+        return;
     }
     if (apple) {
         assert([result valueForHTTPHeaderField:@"Content-Length"].integerValue == (NSInteger)result.HTTPBody.length);
-        assert(storeVersionRequest(request, @{}, YES, NO) == request);
-        assert(storeVersionRequest(request, @{}, NO, NO) == request);
+        assert(storeVersionRequest(request, @{}, YES) == request);
+        assert(storeVersionRequest(request, @{}, NO) == request);
         NSDictionary *restored = [NSPropertyListSerialization propertyListWithData:paused.HTTPBody options:0 format:NULL error:nil];
         assert([restored isEqual:parsed]);
-        assert(storeVersionRequest(request, @{@"ProductVersion": @17, @"ProductBuildVersion": @"test"}, YES, NO) == request);
-        assert(storeVersionRequest(paused, system, YES, NO) == paused);
-        assert(storeVersionRequest(paused, system, NO, NO) == paused);
+        assert(storeVersionRequest(request, @{@"ProductVersion": @17, @"ProductBuildVersion": @"test"}, YES) == request);
+        assert(storeVersionRequest(paused, system, YES) == paused);
+        assert(storeVersionRequest(paused, system, NO) == paused);
 
         // A partial cache hit must not overwrite unrelated or absent fields.
         [body removeObjectForKey:@"osBuildNumber"];
         body[@"mtOsVersion"] = @"16.3.1";
         body[@"mtOsBuildNumber"] = @"other";
         request.HTTPBody = [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil];
-        NSURLRequest *mixed = storeVersionRequest(request, system, YES, NO);
+        NSURLRequest *mixed = storeVersionRequest(request, system, YES);
         body[@"osVersion"] = @"16.3.1";
         assert([[NSPropertyListSerialization propertyListWithData:mixed.HTTPBody options:0 format:NULL error:nil] isEqual:body]);
     } else {
         assert(result == request && paused == request);
         body[@"osVersion"] = @"16.3.1";
         request.HTTPBody = [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil];
-        assert(storeVersionRequest(request, system, YES, NO) == request);
-        NSURLRequest *normal = storeVersionRequest(request, system, NO, NO);
+        assert(storeVersionRequest(request, system, YES) == request);
+        NSURLRequest *normal = storeVersionRequest(request, system, NO);
         NSDictionary *updated = [NSPropertyListSerialization propertyListWithData:normal.HTTPBody options:0 format:NULL error:nil];
         assert([updated[@"osVersion"] isEqual:kVersion]);
     }
@@ -66,12 +66,15 @@ static void check(NSDictionary *item, BOOL apple, NSPropertyListFormat format) {
 int main(void) {
     @autoreleasepool {
         NSError *minimum = [NSError errorWithDomain:@"MIInstallerErrorDomain" code:9 userInfo:nil];
-        assert(connectVersionError(ELConnectBundle, minimum));
-        assert(!connectVersionError(@"com.apple.AppStoreConnect.Widget", minimum));
-        assert(!connectVersionError(@"com.apple.TestFlight", minimum));
-        assert(!connectVersionError(ELConnectBundle, [NSError errorWithDomain:@"Other" code:9 userInfo:nil]));
-        assert(!connectVersionError(ELConnectBundle, [NSError errorWithDomain:@"MIInstallerErrorDomain" code:81 userInfo:nil]));
-        assert(!connectVersionError(ELConnectBundle, nil));
+        // 16.3.1 rejects the 3.3.1 placeholder (required OS 18.0) before downloading.
+        assert(connectVersionError(ELConnectBundle, minimum, YES, NO));
+        assert(!connectVersionError(ELConnectBundle, minimum, NO, NO));
+        assert(!connectVersionError(ELConnectBundle, minimum, YES, YES));
+        assert(!connectVersionError(@"com.apple.AppStoreConnect.Widget", minimum, YES, NO));
+        assert(!connectVersionError(@"com.apple.TestFlight", minimum, YES, NO));
+        assert(!connectVersionError(ELConnectBundle, [NSError errorWithDomain:@"Other" code:9 userInfo:nil], YES, NO));
+        assert(!connectVersionError(ELConnectBundle, [NSError errorWithDomain:@"MIInstallerErrorDomain" code:81 userInfo:nil], YES, NO));
+        assert(!connectVersionError(ELConnectBundle, nil, YES, NO));
         assert(!ELConnectPurchase(@{@"itemId": @1234793120, @"bundleId": @"com.apple.Other"}));
         assert(!ELConnectPurchase(@{@"adamId": @1, @"bundleIdentifier": ELConnectBundle}));
         assert(ELConnectPurchase(@{@"itemId": @1234793120, @"bundleId": ELConnectBundle}));
@@ -81,6 +84,7 @@ int main(void) {
         assert(!ELConnectRecent(1000, 999));
         assert(!ELConnectRecent(0, 1));
         check(@{@"salableAdamId": @1234793120}, YES, NSPropertyListBinaryFormat_v1_0);
+        check(@{@"itemId": @1234793120, @"bundleId": @"com.apple.TestFlight"}, YES, NSPropertyListBinaryFormat_v1_0);
         check(@{@"itemId": @"1234793120"}, YES, NSPropertyListXMLFormat_v1_0);
         check(@{@"bundleIdentifier": @"com.apple.AppStoreConnect"}, YES, NSPropertyListBinaryFormat_v1_0);
         check(@{@"bundleId": @"com.apple.TestFlight"}, YES, NSPropertyListXMLFormat_v1_0);

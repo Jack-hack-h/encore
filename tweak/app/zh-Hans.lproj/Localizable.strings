@@ -149,8 +149,8 @@
 "crashes.unknown" = "原因未知";
 
 "connect.options" = "兼容版本与网页版";
-"connect.hint" = "App Store Connect 3.3.1 需要 iOS 17。开启“App Store 兼容模式”后可尝试兼容安装。缺少系统框架时仍可能无法启动。若要获取旧版，请暂停版本模拟，在“已购项目”中轻点云朵图标。能否下载取决于 Apple。";
-"connect.trial" = "尝试兼容安装（2 分钟）";
+"connect.hint" = "开启“App Store 兼容模式”后，在商店中直接轻点云朵下载。安装后仍可能因缺少系统框架而无法启动。如需旧版，请暂停版本模拟，在“已购项目”中尝试下载。";
+"connect.direct" = "打开商店，直接兼容下载";
 "connect.store" = "打开商店，暂停版本模拟 2 分钟";
 "connect.pauseFailed" = "无法暂停 App Store 版本模拟。请先关闭兼容开关再重试。";
 "connect.web" = "打开 App Store Connect 网页版";

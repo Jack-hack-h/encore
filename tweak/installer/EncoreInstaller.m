@@ -1,7 +1,7 @@
 // EncoreInstaller: let iOS 16 download and install apps that require iOS 17 or 18.
 //
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
-// into appstored, where the App Store tells Apple which version to send. Apple apps default to the native path. Also loaded into
+// into appstored, where the App Store tells Apple which version to send. App Store Connect follows the compatibility switch. Also loaded into
 // the App Store itself, whose pages compare an app's minimum version with the system's.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
 #import "../AppStoreConnect.h"
@@ -49,14 +49,19 @@ static BOOL allow(BOOL answer, id bundle, id version, NSError *__autoreleasing *
 
 // Only the OS comparison can return MIInstallerErrorDomain 9 here. All
 // metadata, identity and signature validation remains with the installer.
-static BOOL connectVersionError(NSString *identifier, NSError *error) {
-    return [identifier isEqual:ELConnectBundle] && [error.domain isEqual:@"MIInstallerErrorDomain"] && error.code == 9;
+static BOOL connectVersionError(NSString *identifier, NSError *error, BOOL compatibility, BOOL native) {
+    return compatibility && !native && [identifier isEqual:ELConnectBundle] &&
+           [error.domain isEqual:@"MIInstallerErrorDomain"] && error.code == 9;
 }
 
 static BOOL versionResult(BOOL answer, id bundle, id version, NSError *why, NSError *__autoreleasing *error) {
     if (answer) return YES;
     if (error) *error = why;
-    if (!watchLayoutTest(version) && connectVersionError(bundleID(bundle), why) && enabled() && ELConnectTrying()) {
+    NSString *identifier = bundleID(bundle);
+    if ([identifier isEqual:ELConnectBundle]) {
+        const BOOL compatible = !watchLayoutTest(version) && connectVersionError(identifier, why, enabled(), ELConnectActive());
+        os_log(OS_LOG_DEFAULT, "EncoreInstaller: Connect OS comparison, error %ld, compatibility %d", (long)why.code, compatible);
+        if (!compatible) return NO;
         if (error) *error = nil;
         return YES;
     }
@@ -134,12 +139,14 @@ static void hookInstaller(void) {
 // ----------------------------------------------------------------------------------------------- downloading
 
 // The request that asks for an app names the system version in its body.
-static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *system, BOOL paused, BOOL trial) {
+static NSURLRequest *storeVersionRequest(NSURLRequest *request, NSDictionary *system, BOOL paused) {
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
     NSMutableDictionary *body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
     if (![body isKindOfClass:NSDictionary.class]) return request;
     NSString *version = kVersion, *build = kBuild;
-    BOOL apple = ELApplePurchase(body) && (paused || !trial || !ELConnectPurchase(body));
+    // Direct product-page and Purchased taps have no temporary trial file.
+    // Only an explicit request for an older build selects the native route.
+    BOOL apple = ELApplePurchase(body) && (paused || !ELConnectPurchase(body));
     if (paused && !apple) return request;
     if (apple) {
         // A cloud redownload may reuse metadata prepared before the pause.
@@ -177,7 +184,7 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
     NSString *host = url.host.lowercaseString;
     if (!enabled() || ![url.scheme.lowercaseString isEqual:@"https"] || ![url.lastPathComponent isEqual:@"buyProduct"] ||
         !([host isEqual:@"buy.itunes.apple.com"] || [host hasSuffix:@".buy.itunes.apple.com"]) || !request.HTTPBody.length) return request;
-    return storeVersionRequest(request, nil, ELConnectActive(), ELConnectTrying());
+    return storeVersionRequest(request, nil, ELConnectActive());
 }
 
 static void hookStore(void) {

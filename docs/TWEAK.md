@@ -197,9 +197,8 @@ The native redownload option uses the actual OS version for the whole store
 for two minutes. Try the cloud button in Purchased during
 that interval. Availability of older releases depends on Apple and the account.
 
-With App Store compatibility enabled, the separate experimental install
-action requests the newer release through the App Store for two minutes.
-Only App Store Connect's own OS version error (MIInstallerErrorDomain 9)
-is handled. This does not supply missing iOS 17 frameworks or guarantee
-launch. Switching compatibility off or selecting native redownload cancels
-the experiment.
+With App Store compatibility enabled, an ordinary App Store tap for
+App Store Connect also selects compatibility during placeholder installation.
+The installer handles only the OS comparison error (MIInstallerErrorDomain 9)
+for the exact Connect identifier. Pausing for a native redownload keeps the
+original OS result. This does not supply missing frameworks or guarantee launch.
