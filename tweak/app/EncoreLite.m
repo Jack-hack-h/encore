@@ -12,7 +12,7 @@
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
 // app asks for: a file in kChoices, named after the app, that says "adapt", "leave", "discard" or "libraries"; or "clean" or "clear-logs" (serveRequests there).
-#import "ConnectLaunch.h"
+#import "../AppStoreConnect.h"
 #import "../../shims/common/SystemVersion.h"
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
@@ -900,33 +900,25 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (void)showConnectOptions {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSDictionary *info = EncoreInstalledInfo(ELConnectBundle);
-        BOOL trial = ELConnectTrial(info, NSProcessInfo.processInfo.operatingSystemVersion.majorVersion) &&
-                     rootless() && ELConnectProviders(NSFileManager.defaultManager);
+        BOOL needsSymbols = NO;
+        NSDictionary *info = EncoreInstalledInfo(ELConnectBundle, &needsSymbols);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!self.view.window || self.presentedViewController) return;
             [self showAppleApp:ELConnectBundle name:@"App Store Connect" version:text(info[@"CFBundleShortVersionString"])
-                       minimum:text(info[@"MinimumOSVersion"]) trial:trial];
+                       minimum:text(info[@"MinimumOSVersion"]) needsSymbols:needsSymbols];
         });
     });
 }
-- (void)showAppleApp:(NSString *)identifier name:(NSString *)name version:(NSString *)version minimum:(NSString *)minimum trial:(BOOL)trial {
+- (void)showAppleApp:(NSString *)identifier name:(NSString *)name version:(NSString *)version minimum:(NSString *)minimum needsSymbols:(BOOL)needsSymbols {
     BOOL connect = [identifier isEqual:ELConnectBundle];
     NSString *system = UIDevice.currentDevice.systemVersion;
     BOOL known = version.length && minimum.length;
-    BOOL compatible = known && ELMeetsMinimum(system, minimum);
+    BOOL compatible = known && !needsSymbols && ELMeetsMinimum(system, minimum);
     NSString *message = compatible ? EL(@"connect.compatible") : (connect ? EL(@"connect.hint") : EL(@"apple.hint"));
-    if (trial) message = EL(@"connect.trialHint");
+    if (needsSymbols) message = EL(@"connect.symbols");
     if (known) message = [NSString stringWithFormat:EL(@"connect.version"), version, minimum, system, message];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:name message:message preferredStyle:UIAlertControllerStyleAlert];
-    if (trial) {
-        [alert addAction:[UIAlertAction actionWithTitle:EL(@"connect.trial") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-            BOOL requested = ELConnectLaunch(^(NSError *error) {
-                if (error) [self tell:EL(@"error.operation") because:error.localizedDescription];
-            });
-            if (!requested) [self tell:EL(@"error.operation") because:EL(@"connect.noLaunch")];
-        }]];
-    } else if (compatible) {
+    if (compatible) {
         [alert addAction:[UIAlertAction actionWithTitle:EL(@"apple.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             id workspace = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"defaultWorkspace"));
             SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
@@ -934,7 +926,7 @@ static NSString *const kClear = @"logs";    // a request without an app
                 [self tell:EL(@"error.operation") because:name];
         }]];
     }
-    if (connect && !trial && !compatible && reportsNewer()) {
+    if (connect && !needsSymbols && !compatible && reportsNewer()) {
         [alert addAction:[UIAlertAction actionWithTitle:EL(@"connect.direct") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
             if (ELConnectActive() && unlink(ELConnectWindow.fileSystemRepresentation) && errno != ENOENT) {
                 [self tell:EL(@"error.setting") because:@(strerror(errno))];
@@ -1146,7 +1138,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     if ([_working[@"id"] isEqual:identifier] || _asked[identifier]) return;
     if ([state isEqual:@"apple"]) {
         if ([identifier isEqual:ELConnectBundle]) [self showConnectOptions];
-        else [self showAppleApp:identifier name:text(app[@"name"]) version:text(app[@"version"]) minimum:text(app[@"minimum"]) trial:NO];
+        else [self showAppleApp:identifier name:text(app[@"name"]) version:text(app[@"version"]) minimum:text(app[@"minimum"]) needsSymbols:NO];
         return;
     }
     NSMutableString *message = [NSMutableString stringWithFormat:EL(@"apps.version"), text(app[@"version"]), text(app[@"minimum"]), [self describe:app color:&color]];

@@ -150,6 +150,7 @@
 
 "connect.options" = "兼容版本与网页版";
 "connect.hint" = "开启“App Store 兼容模式”后，在商店中直接轻点云朵下载。安装后仍可能因缺少系统框架而无法启动。如需旧版，请暂停版本模拟，在“已购项目”中尝试下载。";
+"connect.symbols" = "安装已完成。此版本在启动时必须加载 Symbols.framework，iOS 16 缺少该框架。重复下载同一版本无法解决闪退。";
 "connect.direct" = "打开商店，直接兼容下载";
 "connect.store" = "打开商店，暂停版本模拟 2 分钟";
 "connect.pauseFailed" = "无法暂停 App Store 版本模拟。请先关闭兼容开关再重试。";
@@ -163,6 +164,3 @@
 "apple.unknown" = "Apple · 未知最低系统版本";
 "apple.compatible" = "Apple · 符合系统版本要求";
 "apple.minimum" = "Apple · 需要 iOS %@";
-"connect.trial" = "尝试兼容启动";
-"connect.trialHint" = "仅本次启动时，请求系统从 Encore Lite 加载缺失的 Symbols、TipKit 和 Observation。系统可能忽略此请求，其他依赖也可能导致闪退。";
-"connect.noLaunch" = "启动服务或兼容库不可用。";

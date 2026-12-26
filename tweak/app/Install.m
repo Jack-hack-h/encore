@@ -1,4 +1,4 @@
-#import "../AppStoreConnect.h"
+#import "ConnectDependencies.h"
 #import "../Localization.h"
 #import "Install.h"
 #include <fcntl.h>
@@ -96,11 +96,14 @@ static NSString *installedPath(NSString *identifier) {
     return nil;
 }
 
-NSDictionary *EncoreInstalledInfo(NSString *identifier) {
+NSDictionary *EncoreInstalledInfo(NSString *identifier, BOOL *needsSymbols) {
+    *needsSymbols = NO;
     NSString *path = installedPath(identifier);
     if (!path) return nil;
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]];
-    return [info[@"CFBundleIdentifier"] isEqual:identifier] ? info : nil;
+    if (![info[@"CFBundleIdentifier"] isEqual:identifier]) return nil;
+    *needsSymbols = ELConnectNeedsSymbols(path, info, NSProcessInfo.processInfo.operatingSystemVersion.majorVersion);
+    return info;
 }
 
 static NSString *install(NSString *ipa, NSString *identifier, NSDictionary *metadata, void (^progress)(NSString *)) {

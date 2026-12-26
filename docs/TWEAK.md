@@ -203,23 +203,14 @@ The installer handles only the OS comparison error (MIInstallerErrorDomain 9)
 for the exact Connect identifier. Pausing for a native redownload keeps the
 original OS result. This does not supply missing frameworks or guarantee launch.
 
-### App Store Connect 3.3.1 on rootless iOS 16
+On iOS 16 the Connect detail screen checks the installed main executable for
+a required load of Symbols.framework. It omits the direct download shortcut
+for that case. A weak link or a framework inside the app does not trigger
+the warning. The scan only reads the Mach-O header and load commands.
 
-Build 1367.1 installs on 16.3.1 with compatibility enabled but can exit before
-UIKit starts because dyld cannot find Symbols. In Encore Lite, choose
-Troubleshooting → App Store Connect → Try compatibility launch. The action
-requests fallback directories from FrontBoard for that launch only. Opening
-the home screen icon or tapping Open in the store uses the normal launch path.
-
-The package re-exports the Symbols and TipKit implementations in EncoreApps16
-through two framework binaries. It also supplies the existing Observation
-library. The system searches its own locations first. The launch request
-leaves the installed app, system directories and other processes unchanged.
-iOS can reject the request or discard the environment. If a report still lists
-only system locations for Symbols, dyld did not search the fallback directory.
-Even with all three providers resolved, missing APIs in system libraries such
-as SwiftUI may still prevent launch.
-
-To check the files on a Mac, run `python3 tweak/tests/connect_frameworks.py ROOT`
-with the extracted rootless package directory. Append local paths to the main
-executable and embedded images to compare their required imports as well.
+Connect 3.3.1 (1367.1) installed on iOS 16.3.1 but dyld reported a missing
+Symbols.framework before UIKit started. This build also requires TipKit,
+Observation and iOS 17 SwiftUI interfaces such as ContentUnavailableView
+and scrollTargetLayout. A fallback directory cannot supply missing symbols
+from the system's existing SwiftUI image. The package does not support
+launching this build on iOS 16.
