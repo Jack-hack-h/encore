@@ -1,5 +1,7 @@
 // Whether an installed app still waits for encore-patch. Shared by EncoreLaunch and its test on the Mac.
 #import <Foundation/Foundation.h>
+#import "../AppStoreConnect.h"
+#import "../../shims/common/SystemVersion.h"
 #include <fcntl.h>
 #include <string.h>
 #include <unistd.h>
@@ -47,7 +49,7 @@ static NSString *encoreFailure(NSString *app, NSString *state) {
     return nil;
 }
 
-static BOOL encoreWaits(NSString *app, NSString *state, NSString *marks) {
+static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint32_t host) {
     if (![app containsString:@"/containers/Bundle/Application/"]) return NO;
     NSArray *left = [NSDictionary dictionaryWithContentsOfFile:state][@"left"];
     if (![left isKindOfClass:NSArray.class]) return NO;
@@ -56,13 +58,18 @@ static BOOL encoreWaits(NSString *app, NSString *state, NSString *marks) {
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
     NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
-    if (minimum.intValue >= 26 || [identifier hasPrefix:@"com.apple."]) return NO;      // as in automaticPass
+    const uint32_t required = ELVersionNumber(minimum);
+    if (required >= (26u << 16) || ELAppleIdentifier(identifier)) return NO;      // as in automaticPass
     uint32_t built; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built);
     // Installed from decrypt.day: not encrypted, but marked until it is signed again (waitingMark in patcher/main.mm).
     // The mark names the copy that is being replaced, if there is one.
     NSString *replaced = [NSString stringWithContentsOfFile:[marks stringByAppendingPathComponent:identifier] encoding:NSUTF8StringEncoding error:nil];
     if (!encrypted && replaced && ![plain(replaced) isEqual:plain(app)]) return YES;
-    // As needsNewer in patcher/main.mm: Info.plist may ask for more than the program does.
-    if (built && [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){built >> 16, built >> 8 & 255, built & 255}]) return NO;
-    return encrypted && minimum.intValue >= 17;
+    // Keep this in sync with installedApps in patcher/main.mm.
+    if (built && built <= host) return NO;
+    return encrypted && required > host;
+}
+
+static inline BOOL encoreWaits(NSString *app, NSString *state, NSString *marks) {
+    return encoreWaitsOn(app, state, marks, ELHostVersion());
 }

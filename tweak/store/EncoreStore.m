@@ -5,6 +5,7 @@
 // download an app read GET* and open the Encore Lite app.
 //
 // OfferButton is a plain UIView whose taps the App Store handles elsewhere, so a tap recognizer on the button takes them first.
+#import "../AppStoreConnect.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "../Localization.h"
@@ -80,7 +81,7 @@ static void readInstalledApps(void) {
 
 // ---- adam ID extraction ----
 
-static NSMutableDictionary *nameToAdamID(void) {
+static NSMutableDictionary *nameToListing(void) {
     static NSMutableDictionary *d;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ d = [NSMutableDictionary dictionary]; });
@@ -104,11 +105,16 @@ static NSString *escaped(NSString *s) {
     return [s stringByAddingPercentEncodingWithAllowedCharacters:plain];
 }
 
-static NSString *adamIDForAppName(NSString *name) {
+// A search can identify an Apple app before it has ever been installed.
+// Remember which names should keep the native button on subsequent layouts.
+static NSHashTable<UIView *> *buttons;       // those laid out so far
+static NSMutableSet<NSString *> *appleNames;  // main thread only
+
+static NSDictionary *listingForAppName(NSString *name) {
     if (!name.length) return nil;
-    @synchronized (nameToAdamID()) {
-        NSString *cached = nameToAdamID()[name];
-        if (cached) return [cached isEqualToString:@""] ? nil : cached;
+    @synchronized (nameToListing()) {
+        NSDictionary *cached = nameToListing()[name];
+        if (cached) return cached.count ? cached : nil;
     }
     NSString *country = [NSLocale.currentLocale objectForKey:NSLocaleCountryCode] ?: @"US";
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/search?term=%@&entity=software&limit=25&country=%@", escaped(name), country]];
@@ -119,19 +125,21 @@ static NSString *adamIDForAppName(NSString *name) {
         data = d; dispatch_semaphore_signal(sem);
     }] resume];
     dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC));
-    NSString *adamId = @"";
+    NSDictionary *listing = nil;
     if (data.length) {
         NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
         NSArray *results = [json isKindOfClass:NSDictionary.class] ? json[@"results"] : nil;
         // Only the app itself: the first result can be another one, and it would be installed.
         if ([results isKindOfClass:NSArray.class]) for (NSDictionary *app in results) {
-            if (![app[@"trackName"] isKindOfClass:NSString.class] || [app[@"trackName"] caseInsensitiveCompare:name] != NSOrderedSame) continue;
-            adamId = [NSString stringWithFormat:@"%@", app[@"trackId"]];
-            break;
+            if (![app isKindOfClass:NSDictionary.class] || ![app[@"trackName"] isKindOfClass:NSString.class] ||
+                [app[@"trackName"] caseInsensitiveCompare:name] != NSOrderedSame ||
+                ![app[@"trackId"] isKindOfClass:NSNumber.class] || ![app[@"bundleId"] isKindOfClass:NSString.class]) continue;
+            if (listing && ![listing[@"trackId"] isEqual:app[@"trackId"]]) return nil;
+            listing = app;
         }
     }
-    if (data.length) @synchronized (nameToAdamID()) { nameToAdamID()[name] = adamId; }
-    return adamId.length ? adamId : nil;
+    if (data.length) @synchronized (nameToListing()) { nameToListing()[name] = listing ?: @{}; }
+    return listing;
 }
 
 // ---- the button ----
@@ -156,7 +164,8 @@ static NSString *adamIDForAppName(NSString *name) {
     NSString *name = appNameNearButton(self.button);
     os_log(OS_LOG_DEFAULT, "EncoreStore: tap app='%{public}@'", name ?: @"(nil)");
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *adamID = adamIDForAppName(name);
+        NSDictionary *listing = listingForAppName(name);
+        NSString *adamID = [listing[@"trackId"] stringValue];
         if (!adamID) {
             os_log(OS_LOG_DEFAULT, "EncoreStore: no adam ID for '%{public}@'", name ?: @"?");
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -172,6 +181,14 @@ static NSString *adamIDForAppName(NSString *name) {
             return;
         }
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (ELAppleIdentifier(listing[@"bundleId"]) || [adamID isEqual:ELConnectItem]) {
+                if (!appleNames) appleNames = [NSMutableSet set];
+                [appleNames addObject:name];
+                for (UIView *button in buttons.allObjects) [button setNeedsLayout];
+                NSString *url = [@"https://apps.apple.com/app/id" stringByAppendingString:adamID];
+                [UIApplication.sharedApplication openURL:[NSURL URLWithString:url] options:@{} completionHandler:nil];
+                return;
+            }
             os_log(OS_LOG_DEFAULT, "EncoreStore: decrypt.day id%{public}@", adamID);
             NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"encorelite://decrypt?id=id%@&name=%@", adamID, escaped(name)]];
             [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
@@ -248,7 +265,6 @@ static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIIma
     state.tap.enabled = YES;
 }
 
-static NSHashTable<UIView *> *buttons;       // those laid out so far
 static void refresh(void) {
     readInstalledApps();                    // a name lookup that ends calls this again, with nothing left to ask for
     for (UIView *button in buttons.allObjects) [button setNeedsLayout];
@@ -275,7 +291,8 @@ static void hookedLayout(UIView *self, SEL _cmd) {
     if (name && ![logged[name] isEqual:line]) { logged[name] = line; os_log(OS_LOG_DEFAULT, "EncoreStore: '%{public}@' %{public}@", name, line); }
     if (!download && !update) return;
 
-    if (!identifier && !active()) {         // the App Store's own business
+    if (ELAppleIdentifier(identifier) || [name isEqual:@"App Store Connect"] || (name && [appleNames containsObject:name]) ||
+        ELConnectActive() || (!identifier && !active())) {         // the App Store's own business
         if (before.shown && [title.text isEqualToString:before.shown]) title.text = text;
         before.shown = nil;
         return;

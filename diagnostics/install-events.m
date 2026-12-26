@@ -14,7 +14,7 @@ static NSDictionary *snapshot(void) {
     NSString *base = @"/var/containers/Bundle/Application";
     NSArray *containers = [files contentsOfDirectoryAtPath:base error:nil];
     if (!containers) return nil;
-    int os = (int)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion;
+    uint32_t os = ELHostVersion();
     NSMutableDictionary *apps = [NSMutableDictionary dictionary];
     for (NSString *uuid in containers) {
         if (![[NSUUID alloc] initWithUUIDString:uuid]) continue;

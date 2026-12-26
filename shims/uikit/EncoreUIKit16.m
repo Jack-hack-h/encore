@@ -54,7 +54,7 @@ static void activate(void) {
     if (_NSGetExecutablePath(path, &size) || !encore_application_path(path)) return;
     @autoreleasepool {
         NSBundle *bundle = NSBundle.mainBundle;
-        if (!encore_eligible((int)NSProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+        if (!encore_eligible(ELHostVersion(),
                              bundle.bundleIdentifier.UTF8String,
                              stringValue(bundle.infoDictionary[@"CFBundlePackageType"]),
                              stringValue(bundle.infoDictionary[@"MinimumOSVersion"]))) return;

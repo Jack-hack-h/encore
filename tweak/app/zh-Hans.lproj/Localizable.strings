@@ -21,7 +21,7 @@
 "updates.off" = "Encore Lite 更新后，原有 App 会继续使用旧补丁。选择“更新全部补丁”，或轻点 App 并选择“更新补丁”即可手动更新。新安装的 App 仍会自动打补丁。";
 
 "apps" = "需要更高版本 iOS 的 App";
-"apps.hint" = "轻点 App 即可打补丁或恢复 App Store 原版。";
+"apps.hint" = "轻点 App 查看可用操作。Apple 应用可通过 App Store 查找兼容版本。";
 "apps.empty" = "尚未安装需要更高版本 iOS 的 App";
 "apps.searching" = "正在查找 App…";
 "apps.version" = "版本 %@，需要 iOS %@\n%@";
@@ -147,3 +147,20 @@
 "crashes.gone" = "报告已不存在。";
 "crashes.full" = "---- 完整报告 ----";
 "crashes.unknown" = "原因未知";
+
+"connect.options" = "兼容版本与网页版";
+"connect.hint" = "开启“App Store 兼容模式”后，在商店中直接轻点云朵下载。安装后仍可能因缺少系统框架而无法启动。如需旧版，请暂停版本模拟，在“已购项目”中尝试下载。";
+"connect.symbols" = "安装已完成。此版本在启动时必须加载 Symbols.framework，iOS 16 缺少该框架。重复下载同一版本无法解决闪退。";
+"connect.direct" = "打开商店，直接兼容下载";
+"connect.store" = "打开商店，暂停版本模拟 2 分钟";
+"connect.pauseFailed" = "无法暂停 App Store 版本模拟。请先关闭兼容开关再重试。";
+"connect.web" = "打开 App Store Connect 网页版";
+"connect.official" = "请从 App Store 安装 Apple 应用。如需旧版，请在“已购项目”中查看。";
+"connect.version" = "已安装的版本 %@ 需要 iOS %@，当前设备运行 iOS %@。\n\n%@";
+"connect.compatible" = "当前设备满足此版本的系统要求。";
+"connect.nativeStore" = "打开 App Store";
+"apple.hint" = "请在 App Store 的“已购项目”中尝试重新下载。能否下载旧版取决于 Apple 是否仍向当前账户提供兼容版本。";
+"apple.open" = "打开应用";
+"apple.unknown" = "Apple · 未知最低系统版本";
+"apple.compatible" = "Apple · 符合系统版本要求";
+"apple.minimum" = "Apple · 需要 iOS %@";

@@ -12,6 +12,8 @@
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
 // app asks for: a file in kChoices, named after the app, that says "adapt", "leave", "discard" or "libraries"; or "clean" or "clear-logs" (serveRequests there).
+#import "../AppStoreConnect.h"
+#import "../../shims/common/SystemVersion.h"
 #import <UIKit/UIKit.h>
 #import <UserNotifications/UserNotifications.h>
 #include <errno.h>
@@ -793,7 +795,7 @@ static UIImage *iconOf(NSString *identifier) {
     return icon ?: [UIImage systemImageNamed:@"app.dashed"];
 }
 
-enum { SectionSwitch, SectionDecryptDay, SectionUpdates, SectionApps, SectionFiles, SectionLogs, SectionCount };
+enum { SectionSwitch, SectionDecryptDay, SectionUpdates, SectionApps, SectionFiles, SectionLogs, SectionConnect, SectionCount };
 
 static NSString *const kClear = @"logs";    // a request without an app
 // Both tabs: the home one, and with `troubleshooting` the one with the stored files and the logs.
@@ -868,6 +870,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 }
 - (void)switched {
     NSString *error = setSwitch(kOffFile, _switch.on);
+    if (!error && ELConnectActive()) unlink(ELConnectWindow.fileSystemRepresentation);
     if (error) { [_switch setOn:reportsNewer() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
     [self.tableView reloadData];
 }
@@ -884,12 +887,85 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSString *appID = m ? [s substringWithRange:[m rangeAtIndex:1]] : s;
     if (![appID hasPrefix:@"id"]) appID = [@"id" stringByAppendingString:appID];
     if (appID.length < 4 || ![appID hasPrefix:@"id"]) return;
+    if ([appID isEqual:[@"id" stringByAppendingString:ELConnectItem]]) {
+        [self showConnectOptions];
+        return;
+    }
     if (_download.presentingViewController) { [_download start:appID name:name]; return; }
     DownloadVC *download = _download = [DownloadVC new];
     download.modalPresentationStyle = UIModalPresentationFullScreen;
     void (^present)(void) = ^{ [self presentViewController:download animated:YES completion:^{ [download start:appID name:name]; }]; };
     if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:present];
     else present();
+}
+- (void)showConnectOptions {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL needsSymbols = NO;
+        NSDictionary *info = EncoreInstalledInfo(ELConnectBundle, &needsSymbols);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!self.view.window || self.presentedViewController) return;
+            [self showAppleApp:ELConnectBundle name:@"App Store Connect" version:text(info[@"CFBundleShortVersionString"])
+                       minimum:text(info[@"MinimumOSVersion"]) needsSymbols:needsSymbols];
+        });
+    });
+}
+- (void)showAppleApp:(NSString *)identifier name:(NSString *)name version:(NSString *)version minimum:(NSString *)minimum needsSymbols:(BOOL)needsSymbols {
+    BOOL connect = [identifier isEqual:ELConnectBundle];
+    NSString *system = UIDevice.currentDevice.systemVersion;
+    BOOL known = version.length && minimum.length;
+    BOOL compatible = known && !needsSymbols && ELMeetsMinimum(system, minimum);
+    NSString *message = compatible ? EL(@"connect.compatible") : (connect ? EL(@"connect.hint") : EL(@"apple.hint"));
+    if (needsSymbols) message = EL(@"connect.symbols");
+    if (known) message = [NSString stringWithFormat:EL(@"connect.version"), version, minimum, system, message];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:name message:message preferredStyle:UIAlertControllerStyleAlert];
+    if (compatible) {
+        [alert addAction:[UIAlertAction actionWithTitle:EL(@"apple.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            id workspace = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"defaultWorkspace"));
+            SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
+            if (![workspace respondsToSelector:open] || !((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, open, identifier))
+                [self tell:EL(@"error.operation") because:name];
+        }]];
+    }
+    if (connect && !needsSymbols && !compatible && reportsNewer()) {
+        [alert addAction:[UIAlertAction actionWithTitle:EL(@"connect.direct") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            if (ELConnectActive() && unlink(ELConnectWindow.fileSystemRepresentation) && errno != ENOENT) {
+                [self tell:EL(@"error.setting") because:@(strerror(errno))];
+                return;
+            }
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:ELConnectListing] options:@{} completionHandler:^(BOOL opened) {
+                if (!opened) [self tell:EL(@"error.operation") because:ELConnectListing];
+            }];
+        }]];
+    }
+    NSString *title = reportsNewer() ? EL(@"connect.store") : EL(@"connect.nativeStore");
+    [alert addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        BOOL pause = reportsNewer();
+        if (pause) {
+            NSError *error = nil;
+            if (![NSData.data writeToFile:ELConnectWindow options:NSDataWritingAtomic error:&error] || !ELConnectActive()) {
+                [self tell:EL(@"error.setting") because:error.localizedDescription ?: EL(@"connect.pauseFailed")];
+                return;
+            }
+        }
+        NSURLComponents *listing = [NSURLComponents componentsWithString:ELConnectListing];
+        if (!connect) {
+            listing.path = @"/search";
+            listing.queryItems = @[[NSURLQueryItem queryItemWithName:@"term" value:name]];
+        }
+        [UIApplication.sharedApplication openURL:listing.URL options:@{} completionHandler:^(BOOL opened) {
+            if (!opened && pause) unlink(ELConnectWindow.fileSystemRepresentation);
+            if (!opened) [self tell:EL(@"error.operation") because:listing.string];
+        }];
+    }]];
+    if (connect) {
+        [alert addAction:[UIAlertAction actionWithTitle:EL(@"connect.web") style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [UIApplication.sharedApplication openURL:[NSURL URLWithString:ELConnectWebsite] options:@{} completionHandler:^(BOOL opened) {
+                if (!opened) [self tell:EL(@"error.operation") because:ELConnectWebsite];
+            }];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 - (void)switchedUpdates {
     NSString *error = setSwitch(manualFile(), _updates.on);
@@ -910,6 +986,13 @@ static NSString *const kClear = @"logs";    // a request without an app
         return [step stringByAppendingString:@"…"];
     }
     if (_asked[identifier]) return _working ? EL(@"status.busy") : _asked[identifier].timeIntervalSinceNow > -30 ? EL(@"starting") : EL(@"status.service");
+    if ([state isEqual:@"apple"]) {
+        NSString *minimum = text(app[@"minimum"]);
+        if (!minimum.length) return EL(@"apple.unknown");
+        if (ELMeetsMinimum(UIDevice.currentDevice.systemVersion, minimum)) return EL(@"apple.compatible");
+        *color = UIColor.systemOrangeColor;
+        return [NSString stringWithFormat:EL(@"apple.minimum"), minimum];
+    }
     if ([state isEqual:@"patched"]) { *color = UIColor.systemGreenColor; return EL(@"status.patched"); }
     if ([state isEqual:@"outdated"]) {
         const BOOL failed = app[@"reason"] != nil;
@@ -929,7 +1012,7 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)index {
     const NSInteger section = [self kind:index];
     if (section == SectionLogs) return EL(@"logs.hint");
-    if (section == SectionFiles) return nil;
+    if (section == SectionFiles || section == SectionConnect) return nil;
     if (section == SectionApps) return _apps.count ? EL(@"apps.hint") : nil;
     if (section == SectionDecryptDay) return !hasDecryptDay() ? nil : _decryptDay.on
         ? EL(@"store.downloads.on")
@@ -958,6 +1041,11 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionUpdates) {
         content.text = EL(@"updates");
         cell.accessoryView = _updates;
+    } else if (kind == SectionConnect) {
+        content.text = @"App Store Connect";
+        content.secondaryText = EL(@"connect.options");
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionFiles) {
         unsigned long long all = 0; for (NSDictionary *app in _apps) all += [app[@"kept"] unsignedLongLongValue];
         content = [UIListContentConfiguration valueCellConfiguration];
@@ -1005,6 +1093,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     [table deselectRowAtIndexPath:at animated:YES];
     UITableViewCell *cell = [table cellForRowAtIndexPath:at];
     const NSInteger kind = [self kind:at.section];
+    if (kind == SectionConnect) [self showConnectOptions];
     if (kind == SectionLogs && at.row == 0) [self.navigationController pushViewController:[LogController new] animated:YES];
     if (kind == SectionFiles) [self.navigationController pushViewController:[StoredController new] animated:YES];
     if (kind == SectionLogs && at.row == 1) [self.navigationController pushViewController:[CrashController new] animated:YES];
@@ -1047,6 +1136,11 @@ static NSString *const kClear = @"logs";    // a request without an app
 - (void)choose:(NSDictionary *)app from:(UIView *)cell {
     NSString *identifier = app[@"id"], *state = text(app[@"state"]); UIColor *color;
     if ([_working[@"id"] isEqual:identifier] || _asked[identifier]) return;
+    if ([state isEqual:@"apple"]) {
+        if ([identifier isEqual:ELConnectBundle]) [self showConnectOptions];
+        else [self showAppleApp:identifier name:text(app[@"name"]) version:text(app[@"version"]) minimum:text(app[@"minimum"]) needsSymbols:NO];
+        return;
+    }
     NSMutableString *message = [NSMutableString stringWithFormat:EL(@"apps.version"), text(app[@"version"]), text(app[@"minimum"]), [self describe:app color:&color]];
     if ([app[@"date"] isKindOfClass:NSDate.class])
         [message appendFormat:EL(@"apps.lastPatch"), [NSDateFormatter localizedStringFromDate:app[@"date"] dateStyle:NSDateFormatterMediumStyle timeStyle:NSDateFormatterShortStyle]];

@@ -182,3 +182,35 @@ adapts it if it needs iOS 17 or 18, and removes the mark. Until then EncoreLaunc
 
 EncoreStore also corrects buttons with both switches off: an app installed without App Store metadata has a download button there, though it
 is on the phone. It is recognized by its bundle identifier, whose current App Store name comes from Apple's lookup service.
+
+## Point releases and Apple apps
+
+On iOS 16.3.1 the app list, launch check and UIKit plug-in compare the full
+deployment target, including 16.3.2 and 16.4. If the executable already runs
+on the device, a higher minimum in the store metadata alone does not queue
+a rewrite. Missing frameworks and APIs can still prevent an app from running.
+
+Apple apps in user containers appear with their minimum iOS version and use
+the App Store for installation. They are excluded from automatic rewriting.
+Troubleshooting → App Store Connect opens the official listing or the website.
+The native redownload option uses the actual OS version for the whole store
+for two minutes. Try the cloud button in Purchased during
+that interval. Availability of older releases depends on Apple and the account.
+
+With App Store compatibility enabled, an ordinary App Store tap for
+App Store Connect also selects compatibility during placeholder installation.
+The installer handles only the OS comparison error (MIInstallerErrorDomain 9)
+for the exact Connect identifier. Pausing for a native redownload keeps the
+original OS result. This does not supply missing frameworks or guarantee launch.
+
+On iOS 16 the Connect detail screen checks the installed main executable for
+a required load of Symbols.framework. It omits the direct download shortcut
+for that case. A weak link or a framework inside the app does not trigger
+the warning. The scan only reads the Mach-O header and load commands.
+
+Connect 3.3.1 (1367.1) installed on iOS 16.3.1 but dyld reported a missing
+Symbols.framework before UIKit started. This build also requires TipKit,
+Observation and iOS 17 SwiftUI interfaces such as ContentUnavailableView
+and scrollTargetLayout. A fallback directory cannot supply missing symbols
+from the system's existing SwiftUI image. The package does not support
+launching this build on iOS 16.
