@@ -4,6 +4,7 @@
 // meanwhile disturbs the decryption, which launches it too. The decryption's own launches are suspended ones and pass.
 #import "Waiting.h"
 #import "../Localization.h"
+#import "../System.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <notify.h>
@@ -17,7 +18,7 @@ static id get(id object, const char *name) {
     return [object respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(object, s) : nil;
 }
 
-// Only when the method has the arguments it has on iOS 16.7: another version may differ.
+// Only when the method has the arguments it has on iOS 16.7 and 17.0: another version may differ.
 static IMP hook(const char *cls, const char *name, const char *types, id block) {
     Method m = class_getInstanceMethod(objc_getClass(cls), sel_registerName(name));
     char plain[64] = {0}; size_t n = 0;                     // the encoding without the offsets
@@ -66,8 +67,8 @@ static BOOL held(id application) {
     NSString *name = get(application, "displayName");
     if (![name isKindOfClass:NSString.class] || !name.length) name = url.lastPathComponent.stringByDeletingPathExtension;
     if (waits) explain([NSString stringWithFormat:ELText(@"“%@” Is Not Ready Yet", @"“%@”尚未准备就绪"), name],
-                       ELText(@"Encore Lite is still adapting it for iOS 16. This usually takes about a minute. Try again shortly.",
-                              @"Encore Lite 正在为此 App 适配 iOS 16。通常需要约一分钟，请稍后再试。"), url.path);
+                       [NSString stringWithFormat:ELText(@"Encore Lite is still adapting it for iOS %d. This usually takes about a minute. Try again shortly.",
+                              @"Encore Lite 正在为此 App 适配 iOS %d。通常需要约一分钟，请稍后再试。"), ELSystem()], url.path);
     // It opens all the same, and most likely closes at once: say why.
     else explain([NSString stringWithFormat:ELText(@"“%@” Could Not Be Adapted", @"“%@”适配失败"), name],
                  [NSString stringWithFormat:ELText(@"It will probably close right away. Keep the phone unlocked: Encore Lite tries again within half an hour. "
@@ -93,15 +94,15 @@ static void watchWithoutHooks(int pid, int looks) {
         NSString *name = info[@"CFBundleDisplayName"] ?: info[@"CFBundleName"];
         if (![name isKindOfClass:NSString.class] || !name.length) name = app.lastPathComponent.stringByDeletingPathExtension;
         explain([NSString stringWithFormat:ELText(@"“%@” Needs Tweak Injection", @"“%@”需要开启插件注入"), name],
-                ELText(@"Encore Lite has to repair parts of iOS 16 while this app runs, and tweak injection is turned off for it. "
+                [NSString stringWithFormat:ELText(@"Encore Lite has to repair parts of iOS %d while this app runs, and tweak injection is turned off for it. "
                         "Turn it on for this app in your jailbreak’s settings (on RootHide: the app list), then open it again.",
-                       @"Encore Lite 需要在此 App 运行时修复 iOS 16 的兼容性问题。请在越狱工具的设置中为此 App 开启插件注入，然后重新打开 App。使用 RootHide 时，请在 App 列表中开启。"), nil);
+                       @"Encore Lite 需要在此 App 运行时修复 iOS %d 的兼容性问题。请在越狱工具的设置中为此 App 开启插件注入，然后重新打开 App。使用 RootHide 时，请在 App 列表中开启。"), ELSystem()], nil);
     } else if (looks > 0) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4), dispatch_get_main_queue(), ^{ watchWithoutHooks(pid, looks - 1); });
 }
 
 __attribute__((constructor)) static void start(void) {
     @autoreleasepool {
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        if (!ELSystem()) return;
         static int notices;
         notify_register_dispatch("dev.px86.encore-lite.no-hooks", &notices, dispatch_get_main_queue(), ^(int token) {
             uint64_t pid = 0;

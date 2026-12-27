@@ -236,9 +236,30 @@ static const void *enc_protocol_descriptor(const char *name, const void *near) {
     return d;
 }
 
+// Where the lists of conformances that make a pack (`HX`) begin and end, in a name. Only the library for iOS 17 has this
+// (tweak/ios17/compat/PackNames17.cpp); for iOS 16 lookup.cpp reads such names itself.
+enum { ENC_PACKS = 16 };
+__attribute__((weak, visibility("hidden")))
+unsigned encore_pack_conformances(const char *name, size_t len, unsigned max, size_t *begin, size_t *end) { return 0; }
+
+static int enc_has_pack_conformance(const char *name, size_t len) {
+    if (!memmem(name, len, "HX", 2)) return 0;
+    for (size_t i = 0; i + 2 <= len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        if (c >= 0x01 && c <= 0x17) i += 4;
+        else if (c >= 0x18 && c <= 0x1f) i += 8;
+        else if (c == 'H' && name[i + 1] == 'X') return 1;
+    }
+    return 0;
+}
+
+static int enc_has_missing_type_ref(const char *name, size_t len);
 static const char *enc_translate_locked(const char *name, size_t len, size_t *out_len) {
+    size_t begin[ENC_PACKS], end[ENC_PACKS];
+    unsigned packs = enc_has_pack_conformance(name, len) ? encore_pack_conformances(name, len, ENC_PACKS, begin, end) : 0;
+    if (!packs && !enc_has_missing_type_ref(name, len) && !enc_has_objc_protocol_ref(name, len)) return NULL;
     // Pass 1: output size. Missing types shrink to "yt"; every other reference keeps its length.
-    size_t need = 0;
+    size_t need = packs * 6;
     for (size_t i = 0; i < len;) {
         unsigned char c = (unsigned char)name[i];
         if (enc_ref_is_missing(name, i, len)) {
@@ -253,7 +274,11 @@ static const char *enc_translate_locked(const char *name, size_t len, size_t *ou
     // Pass 2: write, re-basing relative references to their new position.
     size_t o = 0;
     for (size_t i = 0; i < len;) {
+        for (unsigned p = 0; p < packs; p++) if (begin[p] == i) { memcpy(out + o, "SSSHHp", 6); o += 6; }
         unsigned char c = (unsigned char)name[i];
+        int pack = 0;
+        for (unsigned p = 0; p < packs; p++) pack |= end[p] == i;
+        if (pack) { out[o++] = 'H'; out[o++] = 'C'; i += 2; continue; }
         if (enc_ref_is_missing(name, i, len)) {
             out[o++] = 'y'; out[o++] = 't'; i += 5;
         } else if (c >= 0x01 && c <= 0x17) {
@@ -336,6 +361,55 @@ static void enc_note_missing_type(const char *name, size_t len) {
     }
 }
 
+// A name an app puts together in memory of its own (Claude keeps its names compressed): what is at its address, and near it, changes.
+// Returns a copy that stays, the same one for the same name. References are compared by what they lead to.
+typedef struct enc_kept { size_t len, refs; const char *name; struct enc_kept *link; const void *targets[]; } enc_kept;
+static const char *enc_kept_name(const char *name, size_t len) {
+    static enc_kept *table[256];
+    size_t refs = 0;
+    for (size_t i = 0; i < len; i++) if (name[i] >= 0x01 && name[i] <= 0x17) { if (i + 5 > len) return NULL; refs++; i += 4; }
+    enc_kept *k = malloc(sizeof *k + refs * sizeof(void *));
+    char *plain = malloc(len + 1);
+    if (!k || !plain) { free(k); free(plain); return NULL; }
+    memcpy(plain, name, len); plain[len] = 0;
+    const void *near = (const void *)enc_kept_name; size_t hash = len, r = 0;     // this library has room for it
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)name[i];
+        hash = hash * 31 + c;
+        if (c < 0x01 || c > 0x17) continue;
+        int32_t off; memcpy(&off, name + i + 1, 4);
+        const void *target = name + i + 1 + off;
+        if (c == 0x02) target = *(const void *const *)target;
+        else near = target;                         // has to be in reach
+        k->targets[r++] = target; hash = hash * 31 + ((uintptr_t)target >> 2);
+        memset(plain + i + 1, 0, 4); i += 4;
+    }
+    enc_kept **slot = &table[hash % (sizeof table / sizeof *table)];
+    for (enc_kept *e = *slot; e; e = e->link) {
+        if (e->len != len || e->refs != refs || memcmp(e->targets, k->targets, refs * sizeof(void *))) continue;
+        size_t i = 0;
+        while (i < len && e->name[i] == plain[i]) i += plain[i] >= 0x01 && plain[i] <= 0x17 ? 5 : 1;
+        if (i >= len) { free(k); free(plain); return e->name; }
+    }
+    // The pointers of indirect references, then the name.
+    char *out = enc_alloc_near(near, refs * sizeof(void *) + len + 1), *text = out + refs * sizeof(void *);
+    if (out) {
+        memcpy(text, plain, len + 1); r = 0;
+        for (size_t i = 0; out && i < len; i++) {
+            if (text[i] < 0x01 || text[i] > 0x17) continue;
+            const void **cell = (const void **)out + r; *cell = k->targets[r];
+            intptr_t off = (text[i] == 0x02 ? (const char *)cell : (const char *)k->targets[r]) - (text + i + 1);
+            if (off <= -ENC_REL_LIMIT || off >= ENC_REL_LIMIT) { out = NULL; break; }
+            int32_t rel = (int32_t)off; memcpy(text + i + 1, &rel, 4);
+            r++; i += 4;
+        }
+    }
+    free(plain);
+    if (!out) { free(k); return NULL; }
+    k->len = len; k->refs = refs; k->name = text; k->link = *slot; *slot = k;
+    return text;
+}
+
 static const char *encore_translate_mangled(const char *name, size_t len, size_t *out_len) {
     *out_len = len;
     if (!name || !len) return name;
@@ -347,9 +421,16 @@ static const char *encore_translate_mangled(const char *name, size_t len, size_t
     // only runs where the type exists.
     int missing = enc_has_missing_type_ref(name, len);
     if (missing) enc_note_missing_type(name, len);
-    if (!missing && !enc_has_objc_protocol_ref(name, len)) return name;
-    size_t h = (((uintptr_t)name >> 3) ^ len) % (sizeof g_mangle_table / sizeof *g_mangle_table);
+    if (!missing && !enc_has_objc_protocol_ref(name, len) && !enc_has_pack_conformance(name, len)) return name;
+    Dl_info image;
+    const int stays = dladdr(name, &image) != 0;
     pthread_mutex_lock(&g_mangle_mu);
+    if (!stays) {
+        const char *kept = enc_kept_name(name, len);
+        if (!kept) { pthread_mutex_unlock(&g_mangle_mu); if (missing) { *out_len = 2; return "yt"; } return name; }
+        name = kept;
+    }
+    size_t h = (((uintptr_t)name >> 3) ^ len) % (sizeof g_mangle_table / sizeof *g_mangle_table);
     for (enc_entry *e = g_mangle_table[h]; e; e = e->link)
         if (e->key == name && e->len == len) {
             const char *v = e->value; *out_len = e->vlen;

@@ -41,10 +41,22 @@ static bool isQueueExecutor(void *object) {
     return name && strstr(name, "EncoreQueueExecutor") != NULL;
 }
 
+#if ENCORE_SYSTEM >= 17
+// Since iOS 17 a DispatchSerialQueue is an executor itself, but the runtime there does not know the queue of a plain block.
+static bool isQueue(void *object) {
+    const char *name = object_getClassName((id)object);
+    return name && strstr(name, "OS_dispatch_queue") != NULL;
+}
+#endif
+
 // SerialExecutor's newer requirements, in order: enqueue(Job), enqueue(ExecutorJob), isSameExclusiveExecutionContext(other:),
 // checkIsolated() and, from iOS 26's SDK on, isIsolatingCurrentContext(). A class passes itself in x20.
 static bool checksItself(ExecutorRef executor) {
+#if ENCORE_SYSTEM >= 17
+    enum { CHECK = 0 };         // iOS 17 has those before it
+#else
     enum { CHECK = 3 };
+#endif
     const void *const *table = (const void *const *)(executor.implementation & ~(uintptr_t)7);
     uintptr_t witnesses[8];
     if (encoreSkippedWitnesses(table, witnesses, 8) <= CHECK || witnesses[CHECK] & 1) return false;
@@ -69,6 +81,17 @@ bool swift_task_isCurrentExecutor(ExecutorRef executor) {
     if (originalIsCurrent && originalIsCurrent(executor)) return true;
     if (!executor.identity || !executor.implementation || (executor.implementation & kDefaultActorFlag))
         return false;
+#if ENCORE_SYSTEM >= 17
+    if (!currentQueue) return false;
+    if (isQueue(executor.identity)) {
+        dispatch_queue_t asked = (dispatch_queue_t)executor.identity;
+        if (currentQueue() == asked) return true;
+        if (asked == dispatch_get_main_queue()) return false;
+        // A queue that leads to this one counts too: a mark on it is found from there.
+        dispatch_queue_set_specific(asked, asked, asked, NULL);
+        return dispatch_get_specific(asked) == asked;
+    }
+#endif
     if (!isQueueExecutor(executor.identity)) return checksItself(executor);
     if (!currentQueue) return false;
     dispatch_queue_t queue = *(dispatch_queue_t *)((char *)executor.identity + kQueueFieldOffset);

@@ -49,6 +49,19 @@
     <string>com.apple.WebKit.GPU</string>
     <string>com.apple.mobile.installd</string>
     <string>com.apple.lsd.modifydb</string>
+    <string>com.apple.appstored.xpc</string>
+    <string>com.apple.appstored.xpc.updates</string>
+  </array>
+  <!-- Asking the App Store's daemon for a fresh list of updates (Apps You Can Update). -->
+  <key>com.apple.appstored.private</key>
+  <true/>
+  <key>com.apple.appstored.xpc.updates</key>
+  <true/>
+  <key>com.apple.itunesstored.private</key>
+  <true/>
+  <key>com.apple.private.appstored</key>
+  <array>
+    <string>Update</string>
   </array>
   <!-- Installing what was downloaded (Install.m). -->
   <key>com.apple.private.mobileinstall.allowedSPI</key>

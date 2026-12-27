@@ -65,6 +65,7 @@ static inline NSString *ELReason(NSString *reason) {
             @" is not as the App Store delivered it": @" 与 App Store 原版不符",
             @" disappeared": @" 已不存在",
             @" supports iOS 16 already": @" 已支持 iOS 16",
+            @" supports iOS 17 already": @" 已支持 iOS 17",
             @" has no libraries of Encore Lite in it": @" 未包含 Encore Lite 兼容库",
             @" was reinstalled or updated since; nothing to restore": @" 已重新安装或更新，无法恢复",
             @" was only signed again, and does not open without that": @" 仅重新签名过，恢复后将无法打开",

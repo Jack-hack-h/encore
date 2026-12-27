@@ -45,6 +45,7 @@ struct RewriteSettings {
     std::unordered_set<std::string> compatExports, forced, splitOverlaySymbols;
     std::vector<std::string> reexportedLibraries;            // by the compat library
     std::unordered_set<std::string> catalog;                 // "leaf\tsymbol"
+    std::string runtimeHooks;                                // the section this system's Swift reads replacements from; empty: leave it
 };
 
 struct RewriteReport {
@@ -77,6 +78,8 @@ Bytes encore_chain_fixups(Bytes original);
 // These three take the image over: give it with std::move, a large app has programs of 200 MB.
 Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &settings, const Findings &found, ExportSource &exports,
                            bool widget, RewriteReport &report);
+// What a program cannot start without, as "library<tab>name": its strong imports from iOS. Also of an encrypted one.
+std::set<std::string> encore_required(const Bytes &original);
 // Whether the image has a strong import iOS 16 lacks, so it genuinely has to be rewritten. Reads only the import tables, which
 // are never in the encrypted range, so it answers for an image that is still encrypted. One without imports answers false.
 bool encore_needs_rewrite(const Bytes &original, const RewriteSettings &settings, const Findings &found, ExportSource &exports);

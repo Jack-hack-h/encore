@@ -9,5 +9,10 @@
     <key>com.apple.private.security.storage.AppDataContainers</key><true/>
     <key>com.apple.private.skip-library-validation</key><true/>
     <key>com.apple.private.usernotifications.bundle-identifiers</key><array><string>dev.px86.encorelite</string></array>
+  <!-- encore-patch network -->
+  <key>com.apple.CommCenter.fine-grained</key>
+  <array>
+    <string>data-allowed-write</string>
+  </array>
 </dict>
 </plist>

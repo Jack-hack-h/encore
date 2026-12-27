@@ -6,6 +6,9 @@
 Output: build/tweak/dev.px86.encore-lite_<version>_<architecture>.deb. The architecture says what kind of jailbreak a package is
 for, not which chip: iphoneos-arm is rootful, iphoneos-arm64 rootless and iphoneos-arm64e RootHide. No Apple files go in;
 components() lists everything.
+
+The last two also run on iOS 17.0 to 17.3.1. What apps get there is apart from the libraries for iOS 16, in a folder for each version:
+tweak/ios17/build_compat.py makes it. The programs and hooks are the same on both and ask which iOS they run on (System.h).
 """
 import hashlib
 import io
@@ -40,6 +43,7 @@ JAILBREAKS = {'iphoneos-arm': (0, '', False, ''), 'iphoneos-arm64': (1, '/var/jb
 COMPAT = '/usr/lib/EncoreApps16.dylib'
 DATA = 'usr/share/encore-lite/'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
+SYSTEMS17 = ('17.0', '17.1', '17.2', '17.3')         # forSystem in patcher/main.mm
 
 
 def run(*args):
@@ -107,6 +111,24 @@ def side_by_side(library):
     return out
 
 
+def for_ios17():
+    """The libraries and lists for iOS 17: path below the jailbreak's root -> (contents, mode)."""
+    files = {}
+    for system in SYSTEMS17:
+        compat = ROOT / 'build/ios17/ref' / system / 'compat'
+        for name in ('EncoreApps16.dylib', 'libswift_errno.dylib', 'libswift_stdio.dylib', 'libswift_signal.dylib'):      # the first as the shims look for it
+            source, out = compat / name.replace('EncoreApps16', 'EncoreApps17'), OUT / 'device/ios17' / system / name
+            if not source.exists():
+                sys.exit('no libraries for iOS %s: run tweak/ios17/build_compat.py %s (docs/IOS17.md)' % (system, system))
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, out)
+            subprocess.run(['codesign', '--remove-signature', out], capture_output=True)
+            run('ldid', '-S', out)
+            files['usr/lib/encore-lite/%s/%s' % (system, name)] = (out.read_bytes(), 0o755)
+        files.update({DATA + system + '/' + p.name: (p.read_bytes(), 0o644) for p in sorted((compat / 'data').iterdir())})
+    return files
+
+
 def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
@@ -161,6 +183,8 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         texts['usr/share/doc/encore-lite/Orca-LICENSE'] = orca / 'Orca-LICENSE'
     files = {k: (v.read_bytes(), 0o755) for k, v in binaries.items()}
     files.update({k: (v.read_bytes(), 0o644) for k, v in texts.items()})
+    if embeds:
+        files.update(for_ios17())
     # Apps that see the phone as it is (shims/mobile/JailbreakHiding.m).
     for name in (ROOT / 'shims/modern/show-jailbreak.txt').read_text().split():
         files[beside + 'encore27/show-jailbreak/' + name] = (b'', 0o644)
@@ -170,7 +194,9 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         if p.is_file() and not p.name.startswith('._'):
             files['Applications/EncoreLite.app/' + str(p.relative_to(appdir))] = (p.read_bytes(), 0o755 if p.name == 'EncoreLite' else 0o644)
     jobs = 'Library/LaunchDaemons/%s.plist'
-    files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'], KeepAlive=True), 0o644)
+    # Kept running on iOS 16. On iOS 17 it ends at once and is not started again.
+    files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'],
+                                                       KeepAlive={'SuccessfulExit': False}), 0o644)
     files[jobs % 'dev.encore.patch'] = (job(
         'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application', system + '/private/var/tmp/encore-choices'], StartInterval=1800,
         ProcessType='Interactive', EnablePressuredExit=False, StandardOutPath=root + '/var/log/encore-patch.log',
@@ -197,8 +223,9 @@ def archive(files):
 
 def package(architecture, files):
     root = JAILBREAKS[architecture][1]
-    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace(
-        '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
+    fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@SYSTEM@', JAILBREAKS[architecture][3]).replace(
+        '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite').replace(     # kState in main.mm
+        '@IOS17@', '23.[0-3].*' if JAILBREAKS[architecture][2] else 'none').replace('@SUPPORTED@', 'iOS 16 or iOS 17.0 to 17.3.1' if JAILBREAKS[architecture][2] else 'iOS 16')
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
     for name, (data, _mode) in files.items():
         assert not name.startswith('System/'), 'read-only on some phones: ' + name

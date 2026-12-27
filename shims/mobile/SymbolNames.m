@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <dlfcn.h>
+#import <objc/message.h>
 #import <objc/runtime.h>
 
 static const struct { const char *name, *older; } EncoreSymbolNames[] = {
@@ -47,6 +48,8 @@ static NSString *EncoreOlderSymbolName(NSString *name) {
 static id (*EncoreGlyph)(id, SEL, NSString *, CGFloat, NSInteger, NSInteger, NSInteger, CGFloat, NSString *);
 static id (*EncoreDirectedGlyph)(id, SEL, NSString *, CGFloat, NSInteger, NSUInteger, NSInteger, NSInteger, CGFloat, NSString *);
 static id (*EncoreBaseGlyph)(id, SEL, NSString *);
+// iOS 17 also asks with a locale.
+static id (*EncoreLocalGlyph)(id, SEL, NSString *, CGFloat, NSInteger, NSUInteger, NSInteger, NSInteger, CGFloat, NSString *, id);
 
 static id EncoreGlyphNamed(id catalog, SEL selector, NSString *name, CGFloat scale, NSInteger idiom, NSInteger size,
                            NSInteger weight, CGFloat points, NSString *appearance) {
@@ -62,13 +65,40 @@ static id EncoreDirectedGlyphNamed(id catalog, SEL selector, NSString *name, CGF
     return older ? EncoreDirectedGlyph(catalog, selector, older, scale, idiom, direction, size, weight, points, appearance) : glyph;
 }
 
+static id EncoreLocalGlyphNamed(id catalog, SEL selector, NSString *name, CGFloat scale, NSInteger idiom, NSUInteger direction,
+                                NSInteger size, NSInteger weight, CGFloat points, NSString *appearance, id locale) {
+    id glyph = EncoreLocalGlyph(catalog, selector, name, scale, idiom, direction, size, weight, points, appearance, locale);
+    NSString *older = glyph ? nil : EncoreOlderSymbolName(name);
+    return older ? EncoreLocalGlyph(catalog, selector, older, scale, idiom, direction, size, weight, points, appearance, locale) : glyph;
+}
+
 static id EncoreBaseGlyphNamed(id catalog, SEL selector, NSString *name) {
     id glyph = EncoreBaseGlyph(catalog, selector, name);
     NSString *older = glyph ? nil : EncoreOlderSymbolName(name);
     return older ? EncoreBaseGlyph(catalog, selector, older) : glyph;
 }
 
+#if ENCORE_SYSTEM >= 17
+// iOS 17's UIKit does not ask the catalog for a name it does not list.
+static id (*EncoreManagedImage)(id, SEL, NSString *, id, NSUInteger, BOOL);
+static id EncoreManagedImageNamed(id manager, SEL selector, NSString *name, id configuration, NSUInteger caching, BOOL attach) {
+    id image = EncoreManagedImage(manager, selector, name, configuration, caching, attach);
+    if (image || !((BOOL (*)(id, SEL))objc_msgSend)(manager, sel_registerName("_isSystemAssetManager"))) return image;
+    NSString *older = EncoreOlderSymbolName(name);
+    return older ? EncoreManagedImage(manager, selector, older, configuration, caching, attach) : nil;
+}
+static void EncoreInstallManagedImages(void) {
+    Class manager = NSClassFromString(@"_UIAssetManager");
+    Method method = manager ? class_getInstanceMethod(manager, sel_registerName("imageNamed:configuration:cachingOptions:attachCatalogImage:")) : NULL;
+    if (method && class_getInstanceMethod(manager, sel_registerName("_isSystemAssetManager")))
+        EncoreManagedImage = (void *)method_setImplementation(method, (IMP)EncoreManagedImageNamed);
+}
+#endif
+
 __attribute__((constructor)) static void EncoreInstallSymbolNames(void) {
+#if ENCORE_SYSTEM >= 17
+    EncoreInstallManagedImages();
+#endif
     dlopen("/System/Library/PrivateFrameworks/CoreUI.framework/CoreUI", RTLD_LAZY);
     Class catalog = NSClassFromString(@"CUICatalog");
     Method method = catalog ? class_getInstanceMethod(catalog, sel_registerName(
@@ -77,6 +107,9 @@ __attribute__((constructor)) static void EncoreInstallSymbolNames(void) {
     method = catalog ? class_getInstanceMethod(catalog, sel_registerName(
         "namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:")) : NULL;
     if (method) EncoreDirectedGlyph = (void *)method_setImplementation(method, (IMP)EncoreDirectedGlyphNamed);
+    method = catalog ? class_getInstanceMethod(catalog, sel_registerName(
+        "namedVectorGlyphWithName:scaleFactor:deviceIdiom:layoutDirection:glyphSize:glyphWeight:glyphPointSize:appearanceName:locale:")) : NULL;
+    if (method) EncoreLocalGlyph = (void *)method_setImplementation(method, (IMP)EncoreLocalGlyphNamed);
     method = catalog ? class_getInstanceMethod(catalog, sel_registerName("_baseVectorGlyphForName:")) : NULL;
     if (method) EncoreBaseGlyph = (void *)method_setImplementation(method, (IMP)EncoreBaseGlyphNamed);
 }

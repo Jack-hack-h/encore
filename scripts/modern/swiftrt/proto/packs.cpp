@@ -590,6 +590,18 @@ void *followTailBranches(void *fn) {
   return fn;
 }
 
+// On A12 and later iOS 16's exported swift_getWitnessTable first authenticates its argument, comparing x16 with x17, and then branches to the
+// function itself. ElleKit before 1.2 returns to the fifth instruction through x16, so that comparison fails and the app ends at launch. Hook
+// what comes after it. arm64 programs do not sign that argument, so nothing is lost.
+void *afterAuthentication(void *fn) {
+  auto code = (const uint32_t *)fn;
+  if (!code || code[0] != 0xaa0003f0) return fn;                                   // mov x16, x0
+  if ((code[1] & 0xfffffc00) != 0xdac11800 && (code[2] & 0xfffffc00) != 0xdac11800) return fn;     // autda
+  for (int i = 3; i < 12; i++)
+    if (code[i] == 0xaa1003e0 && (code[i + 1] & 0xfc000000) == 0x14000000) return followTailBranches((void *)(code + i + 1));      // mov x0, x16; b
+  return fn;
+}
+
 __attribute__((constructor)) void installGenericMetadataHook() {
   if (originalGetGenericMetadata) return;
   void *core = dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY | RTLD_NOLOAD);
@@ -598,7 +610,7 @@ __attribute__((constructor)) void installGenericMetadataHook() {
   if (!hook) originalGetGenericMetadata = reinterpret_cast<GetGenericMetadataFn>(target);
   if (target && hook)
     hook(target, (void *)hookedGetGenericMetadata, (void **)&originalGetGenericMetadata);
-  void *tables = core ? followTailBranches(dlsym(core, "swift_getWitnessTable")) : nullptr;
+  void *tables = core ? afterAuthentication(followTailBranches(dlsym(core, "swift_getWitnessTable"))) : nullptr;
   if (!hook) originalGetWitnessTable = reinterpret_cast<decltype(originalGetWitnessTable)>(tables);
   if (tables && hook) hook(tables, (void *)hookedGetWitnessTable, (void **)&originalGetWitnessTable);
 }

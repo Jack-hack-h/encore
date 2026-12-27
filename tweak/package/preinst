@@ -1,10 +1,11 @@
 #!@ROOT@/bin/sh
-# Sileo checks the minimum firmware. Enforce the iOS 16 range here using the running kernel.
+# Sileo checks the minimum firmware. Enforce the supported versions here using the running kernel: Darwin 22 is iOS 16, 23.0 to 23.3 is iOS 17.0
+# to 17.3.1.
 PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 release=$(uname -r) || release=
 case "$release" in
-22.*) exit 0 ;;
-"") echo "Encore Lite needs iOS 16. Could not determine the kernel version." >&2 ;;
-*) echo "Encore Lite needs iOS 16 (Darwin 22). Detected Darwin $release." >&2 ;;
+22.*|@IOS17@) exit 0 ;;
+"") echo "Encore Lite needs @SUPPORTED@. Could not determine the kernel version." >&2 ;;
+*) echo "Encore Lite needs @SUPPORTED@. Detected Darwin $release." >&2 ;;
 esac
 exit 1

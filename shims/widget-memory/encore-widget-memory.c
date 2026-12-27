@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/event.h>
+#include <sys/sysctl.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -95,6 +96,9 @@ static void scan(void) {
 }
 
 int main(void) {
+    char version[16] = {0};
+    size_t size = sizeof version - 1;
+    if (sysctlbyname("kern.osproductversion", version, &size, NULL, 0) || strncmp(version, "16.", 3)) return 0;     // launchd leaves it at that
     int queue = kqueue();
     struct kevent change;
     EV_SET(&change, 1, EVFILT_PROC, EV_ADD | EV_CLEAR, NOTE_FORK, 0, NULL);

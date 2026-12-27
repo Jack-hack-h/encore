@@ -1,35 +1,44 @@
-// EncoreInstaller: let iOS 16 download and install apps that require iOS 17 or 18.
+// EncoreInstaller: let iOS 16 download and install apps that require iOS 17 or 18, and iOS 17.0 those that require 18.
 //
 // Loaded into installd and its helpers, where the installer compares an app's minimum version with the system's, and
 // into appstored, where the App Store tells Apple which version to send. Apps from Apple are left alone. Also loaded into
 // the App Store and TestFlight for their local compatibility checks.
 // Create /private/var/tmp/encore-installer.off to get the system's own behaviour back.
+// On iOS 17 an app that works is not replaced by a version that needs a newer one unless the control app allowed it for this app within the
+// last day (kAllowed, followed by its identifier). What comes from decrypt.day, and what is done in the App Store and TestFlight, is for iOS 16.
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
+#import "../System.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 // The newest version whose apps iOS 16 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
 static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
-// Those come from decrypt.day, once the App Store offers them.
-static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156";
 
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
+static BOOL system17(void) { static int system; if (!system) system = ELSystem(); return system == 17; }
+static NSString *const kAllowed = @"/private/var/tmp/encore-update.";
+// Those come from decrypt.day, once the App Store offers them.
+static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156";
+static ELDecryptDayMode decryptDay(void) { return system17() ? ELDecryptDayOff : ELDecryptDay(); }
 
 // Apps from decrypt.day (tweak/store) are installed with the version spoof off.
-static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayOff; }
+static BOOL installs(void) { return enabled() || decryptDay() != ELDecryptDayOff; }
 
 // What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
 // must not send a version for iOS 26: this phone could not open it.
-static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
+static BOOL asksForNewest(void) { return decryptDay() == ELDecryptDayAll; }
 static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
 static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
 // What the App Store's pages are told, which decide whether there is a button to tap.
-static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
+static NSString *pageVersion(void) { return decryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
 
 static IMP hook(Class cls, const char *name, id block) {
     Method m = cls ? class_getInstanceMethod(cls, sel_registerName(name)) : NULL;
@@ -47,8 +56,42 @@ static BOOL thirdParty(id bundle) {
 // The installer also compares with 2.9.9 to recognize old Apple Watch layouts. That answer has to stay as it is.
 static BOOL watchLayoutTest(id version) { return [[version description] isEqual:@"2.9.9"]; }
 
+// Whether the app is installed in a version that works on this iOS, which a newer one would replace. What cannot be read counts as one.
+static BOOL replacesWorking(id bundle) {
+    SEL find = sel_registerName("appBundleContainerWithIdentifier:createIfNeeded:created:error:"), where = sel_registerName("containerURL");
+    Class containers = objc_getClass("MIBundleContainer");
+    if (![containers respondsToSelector:find]) return YES;
+    NSString *identifier = ((id (*)(id, SEL))objc_msgSend)(bundle, @selector(identifier));
+    id container = ((id (*)(id, SEL, id, BOOL, BOOL *, NSError **))objc_msgSend)(containers, find, identifier, NO, NULL, NULL);
+    if (!container) return NO;
+    NSURL *folder = [container respondsToSelector:where] ? ((id (*)(id, SEL))objc_msgSend)(container, where) : nil;
+    if (![folder isKindOfClass:NSURL.class]) return YES;
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder.path error:nil]) {
+        if (![name.pathExtension isEqual:@"app"]) continue;
+        NSString *app = [folder.path stringByAppendingPathComponent:name];
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
+        // What the App Store shows while it downloads a new app is one without a program, and says nothing of a version.
+        NSString *program = info[@"CFBundleExecutable"];
+        if ([program isKindOfClass:NSString.class] && access([app stringByAppendingPathComponent:program].fileSystemRepresentation, F_OK) && errno == ENOENT) return NO;
+        id minimum = info[@"MinimumOSVersion"];
+        if (![minimum isKindOfClass:NSString.class]) return YES;
+        NSArray<NSString *> *parts = [minimum componentsSeparatedByString:@"."];
+        NSInteger (^part)(NSUInteger) = ^NSInteger(NSUInteger i) { return i < parts.count ? parts[i].integerValue : 0; };
+        return [NSProcessInfo.processInfo isOperatingSystemAtLeastVersion:(NSOperatingSystemVersion){part(0), part(1), part(2)}];
+    }
+    return NO;                          // a folder without an app: it is being installed
+}
+static BOOL kept(id bundle) {
+    if (!system17()) return NO;
+    struct stat st; NSString *file = [kAllowed stringByAppendingString:((id (*)(id, SEL))objc_msgSend)(bundle, @selector(identifier))];
+    if (!lstat(file.fileSystemRepresentation, &st) && S_ISREG(st.st_mode) && time(NULL) - st.st_mtime < 24 * 3600) return NO;
+    if (!replacesWorking(bundle)) return NO;
+    os_log(OS_LOG_DEFAULT, "EncoreInstaller: a working app is kept: the new version needs a newer iOS");
+    return YES;
+}
+
 static BOOL allow(BOOL answer, id bundle, id version, NSError *__autoreleasing *error) {
-    if (answer || watchLayoutTest(version) || !installs() || !thirdParty(bundle)) return answer;
+    if (answer || watchLayoutTest(version) || !installs() || !thirdParty(bundle) || kept(bundle)) return answer;
     if (error) *error = nil;
     return YES;
 }
@@ -113,12 +156,39 @@ static void hookInstaller(void) {
             return leftBehind(self) ? allow(NO, self, nil, error) : NO;
         });
     }
+    {   // The same on iOS 17, which also says for whom. Passed on as it is, whatever it is.
+        SEL s = sel_registerName("hasNoConflictsWithOtherInstalledEntitiesForSigningInfo:forPersona:error:");
+        __block IMP old = NULL;
+        old = hook(objc_getClass("MIExecutableBundle"), sel_getName(s), ^BOOL(id self, id signing, uintptr_t persona, Error error) {
+            NSError *why = nil;
+            if (((BOOL (*)(id, SEL, id, uintptr_t, Error))old)(self, s, signing, persona, &why)) return YES;
+            if (error) *error = why;
+            if (why.code != 81 || ![why.domain isEqual:@"MIInstallerErrorDomain"]) return NO;
+            return leftBehind(self) ? allow(NO, self, nil, error) : NO;
+        });
+    }
 }
 
 // ----------------------------------------------------------------------------------------------- downloading
 
 // The request that asks for an app names the system version in its body.
+static NSString *sRealVersion, *sRealBuild;      // before the hook
+// A request also names the system in its User-Agent ("... iOS/16.4 ... build/20E247 ..."). appstored composes that text once and keeps it, so after
+// the switch was changed it went on asking as before.
+static NSURLRequest *withStoreAgent(NSURLRequest *request) {
+    NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"], *version = storeVersion() ?: sRealVersion, *build = storeBuild() ?: sRealBuild;
+    if (!agent.length || !version.length || !build.length) return request;
+    NSString *now = [agent stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])iOS/[0-9.]+" withString:[@"iOS/" stringByAppendingString:version]
+                                                        options:NSRegularExpressionSearch range:NSMakeRange(0, agent.length)];
+    now = [now stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])build/[0-9A-Za-z]+" withString:[@"build/" stringByAppendingString:build]
+                                            options:NSRegularExpressionSearch range:NSMakeRange(0, now.length)];
+    if ([now isEqual:agent]) return request;
+    NSMutableURLRequest *copy = [request mutableCopy];
+    [copy setValue:now forHTTPHeaderField:@"User-Agent"];
+    return copy;
+}
 static NSURLRequest *withStoreVersion(NSURLRequest *request) {
+    request = withStoreAgent(request);
     NSString *url = request.URL.absoluteString, *version = storeVersion(), *build = storeBuild();
     if (!version || ![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"] || !request.HTTPBody) return request;
     NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
@@ -140,6 +210,8 @@ static void hookStore(void) {
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
     for (NSString *name in @[@"productVersion", @"buildVersion"]) {
         SEL s = NSSelectorFromString(name); const BOOL build = [name isEqual:@"buildVersion"];
+        NSString *real = [objc_getClass("AMSDevice") respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(objc_getClass("AMSDevice"), s) : nil;
+        if (build) sRealBuild = [real copy]; else sRealVersion = [real copy];
         __block IMP old = NULL;
         old = hook(device, sel_getName(s), ^id(id self) {
             NSString *newer = build ? storeBuild() : storeVersion();
@@ -247,13 +319,15 @@ static void hookTestFlight(void) {
 __attribute__((constructor)) static void start(void) {
     // Nothing at all while the App Store is still being loaded: EncoreStore.m says why.
     if (!strcmp(getprogname(), "AppStore")) {
-        dispatch_async(dispatch_get_main_queue(), ^{ if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 16) hookPages(); });
+        dispatch_async(dispatch_get_main_queue(), ^{ if (ELSystem() == 16) hookPages(); });
         return;
     }
     @autoreleasepool {
-        if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 16) return;
+        // iOS 17.0 has the same methods with the same types, except the one about conflicts, which hook() then leaves out.
+        const int system = ELSystem();
+        if (!system) return;
         if (!strcmp(getprogname(), "TestFlight")) {
-            if ([NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.TestFlight"]) hookTestFlight();
+            if (system == 16 && [NSBundle.mainBundle.bundleIdentifier isEqual:@"com.apple.TestFlight"]) hookTestFlight();
             return;
         }
         hookInstaller();
