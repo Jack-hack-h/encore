@@ -18,9 +18,11 @@ private typealias WitnessTable = UnsafeMutablePointer<UnsafeRawPointer?>
 @_silgen_name("encoreRepresentableSlots")
 private func representableSlots(_ controller: Bool, _ update: UnsafeMutablePointer<Int>, _ dismantle: UnsafeMutablePointer<Int>,
                                 _ tracked: UnsafeMutablePointer<UnsafeRawPointer?>) -> Bool
+@_silgen_name("encoreRepresentableSizeSlot")
+private func representableSizeSlot(_ size: UnsafeMutablePointer<Int>, _ fitted: UnsafeMutablePointer<UnsafeRawPointer?>) -> Bool
 @_silgen_name("encoreSetRepresentableTarget") private func setTarget(_ function: UnsafeRawPointer?)
 
-private struct Original { let update, dismantle: UnsafeRawPointer? }
+private struct Original { let update, dismantle: UnsafeRawPointer?; var size: UnsafeRawPointer? }
 private let lock = NSLock()
 private var originals: [UnsafeRawPointer: Original] = [:]
 
@@ -29,7 +31,12 @@ private func original(_ table: WitnessTable) -> Original? {
     return originals[UnsafeRawPointer(table)]
 }
 
-private func track(_ table: WitnessTable, controller: Bool) {
+// ChatGPT's message field takes whatever height it is offered once the composer has two rows. iOS 16 measures the composer
+// without a height and then offers it that result, to which the composer adds the row of buttons again: 96, 144, 192 points.
+// The field ended up four times as high as its text, over the top of the composer and behind the keyboard.
+private let fittedViews: Set<String> = ["ChatGPTMessageInput.MessageInputUITextViewRepresentable"]
+
+private func track(_ table: WitnessTable, controller: Bool, fitted: Bool = false) {
     lock.lock(); defer { lock.unlock() }
     guard originals[UnsafeRawPointer(table)] == nil else { return }
     var update = 0, dismantle = 0, tracked: (UnsafeRawPointer?, UnsafeRawPointer?) = (nil, nil), image = Dl_info()
@@ -38,7 +45,13 @@ private func track(_ table: WitnessTable, controller: Bool) {
     }
     // A table that lies inside a binary is read-only. Only a type compiled together with SwiftUI has one.
     guard known, dladdr(table, &image) == 0 else { return }
-    originals[UnsafeRawPointer(table)] = Original(update: table[update], dismantle: table[dismantle])
+    var saved = Original(update: table[update], dismantle: table[dismantle])
+    var size = 0, replacement: UnsafeRawPointer?
+    if fitted, representableSizeSlot(&size, &replacement) {
+        saved.size = table[size]
+        table[size] = replacement
+    }
+    originals[UnsafeRawPointer(table)] = saved
     table[dismantle] = tracked.1
     table[update] = tracked.0
 }
@@ -96,7 +109,7 @@ extension UIViewRepresentable {
     private static func originalMake(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs
     @_silgen_name("encoreTrackedViewMake")
     public static func encoreMake(view: _GraphValue<Self>, inputs: _ViewInputs) -> _ViewOutputs {
-        track(table, controller: false)
+        track(table, controller: false, fitted: fittedViews.contains(String(reflecting: Self.self)))
         return originalMake(view: view, inputs: inputs)
     }
 
@@ -124,6 +137,21 @@ extension UIViewRepresentable {
         LastUpdate.of(uiView, table).stop()
         setTarget(original.dismantle)
         originalDismantle(uiView, coordinator: coordinator)
+    }
+
+    @_silgen_name("encoreOriginalViewSize")
+    @MainActor private func originalSize(_ proposal: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize?
+    /// As high as the content, and no higher than what is offered, so that a long text still scrolls.
+    @_silgen_name("encoreFittedViewSize")
+    @MainActor public func encoreSize(_ proposal: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize? {
+        guard let original = original(Self.table)?.size else { return nil }
+        setTarget(original)
+        guard proposal.width != nil, let offered = proposal.height, offered > 0 else {
+            return originalSize(proposal, uiView: uiView, context: context)
+        }
+        guard let ideal = originalSize(ProposedViewSize(width: proposal.width, height: nil), uiView: uiView, context: context)
+        else { return nil }
+        return CGSize(width: ideal.width, height: min(ideal.height, offered))
     }
 }
 
